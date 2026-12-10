@@ -1,0 +1,1227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#6c47d9">
+<title>Letyetbe · Posting dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236c47d9'/%3E%3Cpath d='M32 47s-15-9-15-20a8 8 0 0 1 15-4 8 8 0 0 1 15 4c0 11-15 20-15 20z' fill='white'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #f5f4fa; --card: #ffffff; --ink: #1c1930; --muted: #67637c; --line: #e4e1ee; --soft: #f0edf9;
+  --brand: #6c47d9; --brand-ink: #ffffff; --brand-soft: #ece6fd;
+  --good: #16794a; --good-soft: #e3f5ea; --bad: #c23434; --bad-soft: #fde8e8;
+  --warn: #9a5b00; --warn-soft: #fdf1dc; --wait: #2e5fc7; --wait-soft: #e6eefc;
+  --radius: 14px; --shadow: 0 1px 2px rgba(20, 16, 40, .06), 0 4px 16px rgba(20, 16, 40, .05);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #13111b; --card: #1d1a28; --ink: #ecE9f7; --muted: #a39fb9; --line: #2f2b41; --soft: #252136;
+    --brand: #8f6cf0; --brand-ink: #ffffff; --brand-soft: #2c2447;
+    --good: #5fd49a; --good-soft: #163527; --bad: #ff8585; --bad-soft: #3d1d22; --warn: #f2bd5c; --warn-soft: #3a2c14;
+    --wait: #8fb0ff; --wait-soft: #1c2747; --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+a { color: var(--brand); }
+h1, h2, h3 { margin: 0; line-height: 1.25; }
+h2 { font-size: 17px; }
+h3 { font-size: 15px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 16px 48px; }
+header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.topbar { max-width: 980px; margin: 0 auto; padding: 10px 16px 0; display: flex; align-items: center; gap: 10px; }
+.logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; margin-right: auto; }
+.logo i { width: 30px; height: 30px; border-radius: 9px; background: var(--brand); display: grid; place-items: center; color: #fff; font-style: normal; font-size: 16px; }
+.tabs { max-width: 980px; margin: 0 auto; padding: 0 12px; display: flex; gap: 4px; overflow-x: auto; }
+.tabs button { border: 0; background: none; padding: 10px 12px 11px; font-weight: 600; color: var(--muted); border-bottom: 2.5px solid transparent; cursor: pointer; white-space: nowrap; }
+.tabs button[aria-selected="true"] { color: var(--brand); border-bottom-color: var(--brand); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; margin-top: 14px; }
+.card > h2 { margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.spread { justify-content: space-between; }
+.stack > * + * { margin-top: 10px; }
+.grid2 { display: grid; gap: 14px; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .grid2 { grid-template-columns: 1fr 1fr; } .grid2 > .card { margin-top: 0; } .grid2 { margin-top: 14px; } }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--ink); min-height: 38px; }
+.btn:hover { border-color: var(--brand); }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.btn.danger { background: #c23434; border-color: #c23434; color: #fff; }
+.btn.go { background: #16794a; border-color: #16794a; color: #fff; }
+.btn.small { padding: 4px 10px; min-height: 30px; font-size: 13px; }
+.btn.ghost { background: none; border-color: transparent; }
+.btn:disabled { opacity: .55; cursor: default; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.tone-good { color: var(--good); background: var(--good-soft); }
+.tone-bad { color: var(--bad); background: var(--bad-soft); }
+.tone-warn { color: var(--warn); background: var(--warn-soft); }
+.tone-wait { color: var(--wait); background: var(--wait-soft); }
+.tone-muted { color: var(--muted); background: var(--soft); }
+.hero { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.hero .state { font-size: 21px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.dot.on { background: var(--good); box-shadow: 0 0 0 5px var(--good-soft); }
+.dot.off { background: var(--bad); box-shadow: 0 0 0 5px var(--bad-soft); }
+.stats { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.stat { flex: 1 1 90px; background: var(--soft); border-radius: 12px; padding: 10px 12px; }
+.stat b { display: block; font-size: 22px; line-height: 1.1; }
+.issues { list-style: none; margin: 0; padding: 0; }
+.issues li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: 10px; margin-top: 6px; }
+.issues li .icon { flex: none; font-weight: 700; }
+.issues li a { margin-left: auto; flex: none; font-size: 13px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; text-decoration: none; }
+.chip a, a.chip { color: inherit; }
+.posts { display: grid; gap: 10px; }
+.post { display: flex; gap: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--card); }
+.thumb { flex: none; width: 64px; height: 96px; border-radius: 9px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-size: 22px; overflow: hidden; cursor: zoom-in; border: 0; padding: 0; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.post .body { min-width: 0; flex: 1; }
+.post .when { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.kind { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 7px; border-radius: 6px; background: var(--brand-soft); color: var(--brand); }
+.post .title { font-weight: 650; margin: 2px 0 6px; overflow-wrap: anywhere; }
+details.more { margin-top: 6px; font-size: 13px; }
+details.more summary { cursor: pointer; color: var(--muted); }
+details.more pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; padding: 8px 10px; background: var(--soft); border-radius: 8px; }
+.runs { list-style: none; padding: 0; margin: 0; }
+.runs li { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.runs li:first-child { border-top: 0; }
+.runs li a { margin-left: auto; font-size: 13px; }
+.banner { margin-top: 14px; padding: 10px 14px; border-radius: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.field { display: grid; gap: 4px; }
+.field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
+input[type=text], input[type=password], input[type=time], input[type=number], select { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; min-height: 40px; width: 100%; }
+input:focus-visible, select:focus-visible, button:focus-visible, .switch input:focus-visible + span { outline: 2.5px solid var(--brand); outline-offset: 2px; }
+.slot { display: grid; grid-template-columns: 54px 120px 1fr; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.slot:first-of-type { border-top: 0; }
+.slot b { color: var(--muted); }
+@media (max-width: 420px) { .slot { grid-template-columns: 40px 104px 1fr; gap: 8px; } }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 3px; background: var(--soft); gap: 2px; flex-wrap: wrap; }
+.seg button { border: 0; background: none; border-radius: 7px; padding: 6px 12px; font-weight: 600; cursor: pointer; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--brand); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg button[aria-pressed="true"].off { color: var(--bad); }
+.switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch span.track { width: 44px; height: 26px; border-radius: 99px; background: var(--line); position: relative; transition: background .15s; flex: none; }
+.switch span.track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.switch input:checked + span.track { background: var(--brand); }
+.switch input:checked + span.track::after { transform: translateX(18px); }
+.switch input:disabled + span.track { opacity: .45; }
+.platform { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.platform + .platform { margin-top: 10px; }
+.platform .formats { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.platform.disabled .formats { opacity: .5; }
+.savebar { position: sticky; bottom: 0; margin-top: 14px; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 -4px 16px rgba(20,16,40,.08); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.errors { color: var(--bad); font-size: 13.5px; }
+.song + .song { margin-top: 12px; }
+.cut { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+.cut .actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 560px) { .cut { grid-template-columns: auto 1fr; } .cut .actions { grid-column: 1 / -1; justify-content: flex-start; } }
+audio { width: 100%; margin-top: 8px; }
+.editor { border: 2px solid var(--brand); }
+.range { display: grid; grid-template-columns: 1fr; gap: 6px; }
+input[type=range] { width: 100%; accent-color: var(--brand); }
+.timeline { position: relative; height: 10px; border-radius: 99px; background: var(--soft); margin: 10px 0 2px; overflow: hidden; }
+.timeline i { position: absolute; top: 0; bottom: 0; background: var(--brand); opacity: .75; }
+.timeline b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); }
+.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20; max-width: min(92vw, 560px); padding: 12px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); box-shadow: 0 8px 30px rgba(0,0,0,.25); font-weight: 600; }
+.toast.bad { background: var(--bad); color: #fff; }
+.signin { max-width: 440px; margin: 8vh auto 0; }
+.signin .card { padding: 22px; }
+.center { text-align: center; }
+.empty { padding: 14px; border-radius: 10px; background: var(--soft); color: var(--muted); text-align: center; }
+dialog { border: 0; border-radius: 16px; padding: 0; max-width: min(94vw, 420px); background: var(--card); color: var(--ink); }
+dialog::backdrop { background: rgba(10, 8, 20, .6); }
+dialog img { display: block; width: 100%; height: auto; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } .switch span.track, .switch span.track::after { transition: none; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<dialog id="viewer"></dialog>
+<script>
+'use strict';
+
+// ---------- Settings for this dashboard ----------
+const config = {
+  repo: 'letyetbe-cyber/letyetbe-autopost',
+  branch: 'main',
+  postsWorkflow: 'daily-posts.yml',
+  statusWorkflow: 'status.yml',
+  storageKey: 'letyetbe-dashboard',
+  maxSongBytes: 25 * 1024 * 1024,
+};
+const platformInfo = {
+  instagram: { name: 'Instagram', formats: { reel: 'Reels', post: 'Posts', story: 'Stories' } },
+  threads: { name: 'Threads', formats: { reel: 'Video posts', post: 'Image posts' } },
+  youtube: { name: 'YouTube', formats: { reel: 'Shorts' } },
+  facebook: { name: 'Facebook', formats: { reel: 'Reels', post: 'Posts' } },
+};
+const platformKeys = Object.keys(platformInfo);
+const kindNames = { video: 'Reel', image: 'Post', story: 'Story' };
+const kindSwitch = { video: 'reel', image: 'post', story: 'story' };
+const formatNames = {
+  instagram: { video: 'Reel', image: 'Post', story: 'Story' },
+  threads: { video: 'Video post', image: 'Image post' },
+  youtube: { video: 'Short' },
+  facebook: { video: 'Reel', image: 'Post' },
+};
+const zones = [
+  ['Asia/Kolkata', 'India · Kolkata'], ['America/New_York', 'United States · Eastern'], ['America/Los_Angeles', 'United States · Pacific'],
+  ['America/Toronto', 'Canada · Toronto'], ['Europe/London', 'United Kingdom · London'], ['Europe/Dublin', 'Ireland · Dublin'],
+  ['Europe/Berlin', 'Germany · Berlin'], ['Asia/Dubai', 'United Arab Emirates · Dubai'], ['Asia/Singapore', 'Singapore'],
+  ['Australia/Sydney', 'Australia · Sydney'], ['Pacific/Auckland', 'New Zealand · Auckland'], ['UTC', 'UTC'],
+];
+
+const app = {
+  session: null, settings: null, history: null, lastRun: null, status: null, runs: [],
+  tab: 'overview', draft: null, loading: false, loadedAt: 0, error: '',
+  previews: new Map(), songUrls: new Map(), editor: null, watchUntil: 0, watchTimer: null, refreshTimer: null,
+};
+
+// ---------- Small helpers ----------
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value == null || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
+    else if (typeof value === 'boolean' || key === 'value') node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child == null || child === false) continue;
+    node.append(child instanceof Node ? child : String(child));
+  }
+  return node;
+}
+const clone = value => JSON.parse(JSON.stringify(value));
+const pad = number => String(number).padStart(2, '0');
+function clock(seconds) {
+  if (!Number.isFinite(seconds)) return '–';
+  const whole = Math.max(0, seconds);
+  return Math.floor(whole / 60) + ':' + pad(Math.floor(whole % 60)) + (whole % 1 >= 0.05 ? '.' + Math.floor((whole % 1) * 10) : '');
+}
+function partsIn(instant, timeZone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(instant).map(part => [part.type, part.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+const zone = () => app.settings?.timeZone ?? 'Asia/Kolkata';
+function dayName(date) {
+  const today = partsIn(Date.now(), zone()).date;
+  const shift = Math.round((Date.parse(date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86_400_000);
+  if (shift === 0) return 'Today';
+  if (shift === 1) return 'Tomorrow';
+  if (shift === -1) return 'Yesterday';
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(Date.parse(date + 'T12:00:00Z'));
+}
+function when(instant) {
+  const { date, time } = partsIn(Date.parse(instant), zone());
+  return dayName(date) + ' ' + time;
+}
+function ago(instant) {
+  const seconds = Math.round((Date.now() - Date.parse(instant)) / 1000);
+  if (!Number.isFinite(seconds)) return '';
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return Math.floor(seconds / 60) + ' min ago';
+  if (seconds < 86_400) return Math.floor(seconds / 3600) + ' h ago';
+  return Math.floor(seconds / 86_400) + ' days ago';
+}
+function slugify(text) {
+  return String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-').slice(0, 40) || 'song';
+}
+function toBase64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  return btoa(binary);
+}
+function fromBase64(base64) {
+  return new TextDecoder().decode(Uint8Array.from(atob(base64.replace(/\s/g, '')), char => char.charCodeAt(0)));
+}
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(new Error('The file could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+let toastTimer = null;
+function toast(message, tone = '') {
+  document.querySelector('.toast')?.remove();
+  clearTimeout(toastTimer);
+  const node = el('div', { class: 'toast ' + tone, role: 'status' }, message);
+  document.body.append(node);
+  toastTimer = setTimeout(() => node.remove(), tone === 'bad' ? 12_000 : 6_000);
+}
+
+// ---------- GitHub ----------
+class ApiError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+async function api(path, { method = 'GET', body, accept = 'application/vnd.github+json' } = {}) {
+  let response;
+  try {
+    response = await fetch('https://api.github.com' + path, {
+      method, cache: 'no-store',
+      headers: {
+        Authorization: 'Bearer ' + app.session.key, Accept: accept, 'X-GitHub-Api-Version': '2022-11-28',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'Could not reach GitHub. Check the internet connection and try again.');
+  }
+  if (response.status === 401) {
+    signOut('GitHub did not accept the dashboard key. It may have expired. Paste a new key.');
+    throw new ApiError(401, 'The dashboard key was not accepted.');
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const hint = response.status === 403 || response.status === 404 && method !== 'GET'
+      ? ' Check that the dashboard key has Contents and Actions set to "Read and write".' : '';
+    throw new ApiError(response.status, (data.message || 'GitHub answered ' + response.status) + '.' + hint);
+  }
+  return response;
+}
+const repoPath = path => `/repos/${app.session.repo}/${path}`;
+const contentPath = path => repoPath('contents/' + path.split('/').map(encodeURIComponent).join('/'));
+async function readRaw(path) {
+  try {
+    return await api(contentPath(path) + '?ref=' + config.branch, { accept: 'application/vnd.github.raw+json' });
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+async function readJsonFile(path) {
+  const response = await readRaw(path);
+  return response ? JSON.parse(await response.text()) : null;
+}
+async function fileMeta(path) {
+  try {
+    return await (await api(contentPath(path) + '?ref=' + config.branch)).json();
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+async function readSettingsFile() {
+  const meta = await fileMeta('settings.json');
+  if (!meta) throw new ApiError(404, 'settings.json was not found in ' + app.session.repo + '.');
+  return { settings: normalizeSettings(JSON.parse(fromBase64(meta.content))), sha: meta.sha };
+}
+// Reads the newest settings, changes them, and saves them as one commit. Retries once if they changed meanwhile.
+async function updateSettings(change, message) {
+  for (let attempt = 0; ; attempt++) {
+    const { settings, sha } = await readSettingsFile();
+    change(settings);
+    try {
+      await api(contentPath('settings.json'), {
+        method: 'PUT', body: { message, content: toBase64(JSON.stringify(settings, null, 2) + '\n'), sha, branch: config.branch },
+      });
+      app.settings = settings;
+      return settings;
+    } catch (error) {
+      if (attempt === 0 && (error.status === 409 || error.status === 422)) continue;
+      throw error;
+    }
+  }
+}
+async function dispatch(workflow, inputs) {
+  await api(repoPath(`actions/workflows/${workflow}/dispatches`), {
+    method: 'POST', body: { ref: config.branch, ...(inputs ? { inputs } : {}) },
+  });
+  watchRuns();
+}
+async function listRuns() {
+  const data = await (await api(repoPath('actions/runs?per_page=15'))).json();
+  return data.workflow_runs ?? [];
+}
+
+// ---------- Settings ----------
+function normalizeSettings(raw) {
+  const s = clone(raw ?? {});
+  if (!s.slots && Array.isArray(s.postTimes)) {
+    const patterns = [['post', 'post', 'post'], ['post', 'reel', 'post'], ['reel', 'post', 'reel'], ['reel', 'reel', 'reel']];
+    const pattern = patterns[s.videosPerDay] ?? patterns[2];
+    const music = Array.isArray(s.music) ? s.music : [];
+    s.slots = [...s.postTimes].sort().map((time, index) => ({ time, type: pattern[index] ?? 'post' }));
+    s.story = { enabled: s.storyEnabled === true, time: s.storyTime ?? '18:00' };
+    s.platforms = Object.fromEntries(['instagram', 'threads', 'youtube'].map(key => [key, { enabled: s.channels?.[key] !== false }]));
+    s.songs = music.map(item => ({ id: item.id, name: item.name ?? item.id, file: item.file }));
+    s.cuts = music.map(item => ({ id: item.id, song: item.id, name: item.name ?? item.id, start: 0, end: null, enabled: true }));
+    for (const key of ['postTimes', 'videosPerDay', 'storyEnabled', 'storyTime', 'channels', 'music']) delete s[key];
+  }
+  s.paused = s.paused === true;
+  s.timeZone = s.timeZone ?? 'Asia/Kolkata';
+  const defaults = ['07:00', '13:00', '19:30'];
+  s.slots = defaults.map((time, index) => ({ time: s.slots?.[index]?.time ?? time, type: s.slots?.[index]?.type ?? 'post' }));
+  s.story = { enabled: s.story?.enabled === true, time: s.story?.time ?? '18:00' };
+  const platforms = {};
+  for (const [key, info] of Object.entries(platformInfo)) {
+    const value = s.platforms?.[key] ?? {};
+    platforms[key] = { enabled: value.enabled === undefined ? key !== 'facebook' : value.enabled === true };
+    for (const format of Object.keys(info.formats)) platforms[key][format] = value[format] !== false;
+  }
+  s.platforms = platforms;
+  s.youtube = { privacy: s.youtube?.privacy ?? 'public', categoryId: s.youtube?.categoryId ?? '22' };
+  s.songs = Array.isArray(s.songs) ? s.songs : [];
+  s.cuts = Array.isArray(s.cuts) ? s.cuts : [];
+  return s;
+}
+function scheduleOf(settings) {
+  const { timeZone, slots, story, platforms, youtube } = clone(settings);
+  return { timeZone, slots, story, platforms, youtube };
+}
+function scheduleErrors(draft) {
+  const errors = [];
+  const active = draft.slots.filter(slot => slot.type !== 'off');
+  if (draft.slots.some(slot => !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time))) errors.push('Every posting time needs a time.');
+  if (new Set(active.map(slot => slot.time)).size !== active.length) errors.push('Two posting times are the same.');
+  if (draft.story.enabled && active.some(slot => slot.time === draft.story.time)) errors.push('The Story time must differ from the posting times.');
+  if (!active.length && !draft.story.enabled) errors.push('Everything is switched off. Use Stop all on the Overview page instead.');
+  const needs = new Set(active.map(slot => slot.type === 'reel' ? 'video' : 'image'));
+  if (draft.story.enabled) needs.add('story');
+  for (const kind of needs) {
+    if (!targetsFor(kind, draft).length) errors.push(`No platform takes ${kindNames[kind]}s, so those posts would not go anywhere. Switch one on or choose a different type.`);
+  }
+  return errors;
+}
+function targetsFor(kind, settings) {
+  return platformKeys.filter(key => formatNames[key][kind] && settings.platforms[key].enabled && settings.platforms[key][kindSwitch[kind]]);
+}
+function planSummary(settings) {
+  const parts = [];
+  const slots = settings.slots.filter(slot => slot.type !== 'off');
+  const reels = slots.filter(slot => slot.type === 'reel').length;
+  const posts = slots.length - reels;
+  if (reels) parts.push(reels + (reels === 1 ? ' Reel' : ' Reels'));
+  if (posts) parts.push(posts + (posts === 1 ? ' Post' : ' Posts'));
+  if (settings.story.enabled) parts.push('1 Story');
+  return parts.length ? parts.join(' + ') + ' a day' : 'Nothing a day';
+}
+
+// ---------- Posts ----------
+function allPosts() {
+  return Object.values(app.history?.days ?? {}).flatMap(day => day.posts ?? [])
+    .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
+}
+function postTargets(post) {
+  const keys = new Set([...(post.targets ?? []), ...Object.keys(post.deliveries ?? {})]);
+  return platformKeys.filter(key => keys.has(key));
+}
+// What happened with one post on one platform.
+function deliveryState(post, key) {
+  const delivery = post.deliveries?.[key];
+  const due = Date.parse(post.scheduledAt) <= Date.now();
+  if (!delivery) return due ? { tone: 'muted', text: 'Not sent' } : { tone: 'muted', text: 'Not scheduled yet' };
+  if (delivery.status === 'missed') return { tone: 'warn', text: 'Missed: its time passed before it was scheduled' };
+  if (!delivery.postId) return { tone: 'bad', text: 'Could not schedule: ' + (delivery.error ?? 'unknown reason') };
+  const status = app.status?.posts?.[delivery.postId];
+  switch (status?.status) {
+    case 'sent': return { tone: 'good', text: 'Posted', link: status.link };
+    case 'error': return { tone: 'bad', text: 'Failed: ' + (status.error ?? 'Buffer gave no reason') };
+    case 'deleted': return { tone: 'warn', text: 'Deleted in Buffer' };
+    case 'sending': return { tone: 'wait', text: 'Posting now' };
+    case 'needs_approval': case 'draft': return { tone: 'warn', text: 'Waiting for approval in Buffer' };
+    default: return due ? { tone: 'wait', text: 'Should be posted · not checked yet' } : { tone: 'wait', text: 'Waiting in Buffer' };
+  }
+}
+const icons = { good: '✓', bad: '✕', warn: '!', wait: '⏳', muted: '–', info: 'i' };
+
+function collectIssues() {
+  const issues = [];
+  const add = (tone, text, link) => { if (!issues.some(issue => issue.text === text)) issues.push({ tone, text, link }); };
+  const settings = app.settings;
+  const status = app.status;
+  if (!status) {
+    add('warn', 'No status check has run yet. Press "Check now" below to test the connections.');
+  } else {
+    if (status.buffer && !status.buffer.ok) add('bad', 'Buffer: ' + (status.buffer.error ?? 'the connection failed') + ' Check the BUFFER_API_KEY secret.', status.runUrl);
+    if (status.buffer?.ok) {
+      for (const key of platformKeys.filter(item => settings.platforms[item].enabled)) {
+        const channel = status.channels?.find(item => item.service === key);
+        const name = platformInfo[key].name;
+        if (!channel) add('bad', `${name} is switched on but not connected in Buffer. Connect it in Buffer or switch it off on the Schedule page.`);
+        else if (!channel.connected) add('bad', `${name} (${channel.name}) is disconnected in Buffer. Open Buffer and click Reconnect.`);
+        else if (channel.locked) add('bad', `${name} (${channel.name}) is locked in Buffer. The free plan allows 3 channels.`);
+        else if (channel.queuePaused) add('warn', `${name}'s queue is paused in Buffer. Its posts wait until you resume it in Buffer.`);
+      }
+    }
+    if (status.groq && !status.groq.ok) add('warn', 'Groq (new post ideas): ' + (status.groq.error ?? 'not working') + ' Built-in ideas are used meanwhile.');
+    const hours = (Date.now() - Date.parse(status.checkedAt)) / 3_600_000;
+    if (hours > 5) add('warn', `The status was last checked ${ago(status.checkedAt)}. It normally updates every 2 hours.`, status.runUrl);
+  }
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  for (const post of allPosts().filter(item => Date.parse(item.scheduledAt) > weekAgo)) {
+    for (const key of postTargets(post)) {
+      const state = deliveryState(post, key);
+      if (state.tone === 'bad') add('bad', `${platformInfo[key].name} ${formatNames[key][post.kind] ?? ''} · ${when(post.scheduledAt)} · ${state.text}`);
+    }
+  }
+  const lastPostRun = app.runs.find(run => run.path?.includes(config.postsWorkflow) && run.status === 'completed');
+  if (lastPostRun?.conclusion === 'failure') {
+    const problems = app.lastRun?.runUrl === lastPostRun.html_url ? app.lastRun.problems ?? [] : [];
+    if (problems.length) for (const problem of problems) add('bad', problem, lastPostRun.html_url);
+    else add('bad', 'The last posting run failed before it could finish.', lastPostRun.html_url);
+  }
+  if (app.lastRun && Date.now() - Date.parse(app.lastRun.finishedAt) < 26 * 3_600_000) {
+    for (const warning of app.lastRun.warnings ?? []) {
+      if (status?.groq && /groq/i.test(warning)) continue; // The status check already reports Groq.
+      add('warn', warning, app.lastRun.runUrl);
+    }
+  }
+  return issues;
+}
+
+// ---------- Loading ----------
+async function loadAll({ quiet = false } = {}) {
+  if (app.loading) return;
+  app.loading = true;
+  if (!quiet) render();
+  try {
+    const [settingsFile, history, lastRun, status, runs] = await Promise.all([
+      readSettingsFile(), readJsonFile('state/history.json'), readJsonFile('state/last-run.json'),
+      readJsonFile('state/status.json'), listRuns().catch(() => []),
+    ]);
+    app.settings = settingsFile.settings;
+    app.history = history;
+    app.lastRun = lastRun;
+    app.status = status;
+    app.runs = runs;
+    app.error = '';
+    app.loadedAt = Date.now();
+    if (runs.some(isActive)) watchRuns();
+  } catch (error) {
+    if (error.status !== 401) app.error = error.message;
+  } finally {
+    app.loading = false;
+  }
+  if (!app.session) return;
+  // Keep what you are typing or listening to: only redraw those pages when asked.
+  if (!quiet || app.tab === 'overview') render();
+  else renderHeader();
+}
+const isActive = run => ['queued', 'in_progress', 'waiting', 'requested', 'pending'].includes(run.status);
+// After a button press, follow GitHub's run until it finishes, then reload.
+function watchRuns() {
+  app.watchUntil = Date.now() + 20 * 60_000;
+  if (app.watchTimer) return;
+  const started = Date.now();
+  const tick = async () => {
+    try {
+      app.runs = await listRuns();
+    } catch {}
+    const busy = app.runs.some(isActive);
+    if (busy || Date.now() - started < 25_000) {
+      if (Date.now() < app.watchUntil) {
+        app.watchTimer = setTimeout(tick, 10_000);
+        if (app.tab === 'overview') renderActivityOnly();
+        return;
+      }
+    }
+    app.watchTimer = null;
+    await loadAll({ quiet: true });
+  };
+  app.watchTimer = setTimeout(tick, 8_000);
+}
+
+// ---------- Actions ----------
+async function act(work, done) {
+  if (app.busy) return;
+  app.busy = true;
+  render();
+  try {
+    await work();
+    toast(done);
+  } catch (error) {
+    if (error.status !== 401) toast(error.message, 'bad');
+  } finally {
+    app.busy = false;
+    if (app.session) render();
+  }
+}
+function stopAll() {
+  const waiting = allPosts().filter(post => Date.parse(post.scheduledAt) > Date.now()).length;
+  if (!confirm(`Stop all posting?\n\nThis takes ${waiting ? 'the ' + waiting + ' waiting post' + (waiting === 1 ? '' : 's') : 'every waiting post'} out of Buffer and makes no new posts until you press Keep going.`)) return;
+  act(async () => {
+    await updateSettings(settings => { settings.paused = true; }, 'Stop all posting (dashboard)');
+    await dispatch(config.postsWorkflow, { mode: 'apply' });
+  }, 'Stopped. The waiting posts are being taken out of Buffer. This takes about 2–3 minutes.');
+}
+function keepGoing() {
+  act(async () => {
+    await updateSettings(settings => { settings.paused = false; }, 'Keep posting (dashboard)');
+    await dispatch(config.postsWorkflow, { mode: 'apply' });
+  }, 'Posting is on again. The next posts are being made and scheduled. This takes about 3–6 minutes.');
+}
+function checkNow() {
+  act(() => dispatch(config.statusWorkflow), 'Checking Buffer, Groq and the posts. This takes about 1 minute.');
+}
+function remakeNow() {
+  if (!confirm('Remake the waiting posts?\n\nThe posts waiting in Buffer are taken out and made again with the current settings.')) return;
+  act(() => dispatch(config.postsWorkflow, { mode: 'apply' }), 'The waiting posts are being remade. This takes about 3–6 minutes.');
+}
+
+// ---------- Sign in ----------
+function loadSession() {
+  try {
+    return JSON.parse(localStorage.getItem(config.storageKey) || sessionStorage.getItem(config.storageKey) || 'null');
+  } catch {
+    return null;
+  }
+}
+function signOut(message = '') {
+  localStorage.removeItem(config.storageKey);
+  sessionStorage.removeItem(config.storageKey);
+  app.session = null;
+  app.settings = app.history = app.lastRun = app.status = null;
+  app.error = message;
+  for (const url of [...app.previews.values(), ...app.songUrls.values()]) if (typeof url === 'string') URL.revokeObjectURL(url);
+  app.previews.clear();
+  app.songUrls.clear();
+  render();
+}
+function renderSignIn() {
+  const key = el('input', { type: 'password', id: 'key', autocomplete: 'off', placeholder: 'github_pat_…', required: true });
+  const repo = el('input', { type: 'text', id: 'repo', value: config.repo, autocomplete: 'off', spellcheck: 'false' });
+  const remember = el('input', { type: 'checkbox', checked: true });
+  const message = el('p', { class: 'errors', role: 'alert' }, app.error);
+  const button = el('button', { class: 'btn primary', type: 'submit' }, 'Open dashboard');
+  const form = el('form', {
+    class: 'stack', onsubmit: async event => {
+      event.preventDefault();
+      button.disabled = true;
+      message.textContent = '';
+      app.session = { key: key.value.trim(), repo: repo.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '') };
+      try {
+        await api('/repos/' + app.session.repo);
+        await readSettingsFile();
+        (remember.checked ? localStorage : sessionStorage).setItem(config.storageKey, JSON.stringify(app.session));
+        app.error = '';
+        await loadAll();
+        startAutoRefresh();
+      } catch (error) {
+        const text = error.status === 404 ? 'That repository was not found, or the key cannot open it. The key must have access to ' + (repo.value || 'the repository') + '.' : error.message;
+        app.session = null;
+        app.error = text;
+        message.textContent = text;
+        button.disabled = false;
+      }
+    },
+  },
+    el('label', { class: 'field' }, el('span', {}, 'Dashboard key'), key),
+    el('label', { class: 'field' }, el('span', {}, 'Repository'), repo),
+    el('label', { class: 'row small' }, remember, 'Remember on this device'),
+    message,
+    button,
+    el('p', { class: 'small muted' }, 'The key is a GitHub fine-grained token that can only reach your posting repository. It stays in this browser and is only ever sent to GitHub.'),
+  );
+  return el('div', { class: 'wrap signin' },
+    el('div', { class: 'logo', style: 'justify-content:center;margin-bottom:6px' }, el('i', {}, '♥'), 'Letyetbe'),
+    el('p', { class: 'center muted' }, 'Posting dashboard'),
+    el('div', { class: 'card' }, form),
+  );
+}
+
+// ---------- Layout ----------
+function render() {
+  const root = document.getElementById('app');
+  if (!app.session) {
+    root.replaceChildren(renderSignIn());
+    return;
+  }
+  const body = !app.settings
+    ? el('div', { class: 'card center muted' }, app.error ? el('p', { class: 'errors' }, app.error) : el('p', {}, el('span', { class: 'spinner' }), ' Loading…'),
+      app.error ? el('button', { class: 'btn', style: 'margin-top:10px', onclick: () => loadAll() }, 'Try again') : null)
+    : app.tab === 'schedule' ? renderSchedule() : app.tab === 'music' ? renderMusic() : renderOverview();
+  root.replaceChildren(renderHeaderNode(), el('main', { class: 'wrap' }, app.error && app.settings ? el('div', { class: 'banner tone-bad' }, app.error) : null, body));
+}
+function renderHeader() {
+  document.querySelector('header.top')?.replaceWith(renderHeaderNode());
+}
+function renderHeaderNode() {
+  const paused = app.settings?.paused;
+  const tabs = [['overview', 'Overview'], ['schedule', 'Schedule'], ['music', 'Music']];
+  return el('header', { class: 'top' },
+    el('div', { class: 'topbar' },
+      el('div', { class: 'logo' }, el('i', {}, '♥'), 'Letyetbe'),
+      app.settings ? el('span', { class: 'pill ' + (paused ? 'tone-bad' : 'tone-good') }, paused ? 'Stopped' : 'Running') : null,
+      el('button', { class: 'btn ghost small', title: 'Reload', 'aria-label': 'Reload', disabled: app.loading, onclick: () => loadAll() },
+        app.loading ? el('span', { class: 'spinner' }) : '↻'),
+      el('button', { class: 'btn ghost small', onclick: () => { if (confirm('Sign out on this device?')) signOut(); } }, 'Sign out'),
+    ),
+    el('nav', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) => el('button', {
+      role: 'tab', 'aria-selected': String(app.tab === id), onclick: () => switchTab(id),
+    }, label))),
+  );
+}
+function switchTab(id) {
+  if (app.tab === 'schedule' && id !== 'schedule' && app.draft && JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings)) &&
+      !confirm('You have unsaved changes on the Schedule page. Leave without saving?')) return;
+  if (id !== 'schedule') app.draft = null;
+  if (id !== 'music') closeEditor();
+  app.tab = id;
+  history.replaceState(null, '', '#' + id);
+  render();
+  window.scrollTo(0, 0);
+}
+
+// ---------- Overview ----------
+function renderOverview() {
+  const settings = app.settings;
+  const now = Date.now();
+  const posts = allPosts();
+  const upcoming = posts.filter(post => Date.parse(post.scheduledAt) > now);
+  const recent = posts.filter(post => Date.parse(post.scheduledAt) <= now && Date.parse(post.scheduledAt) > now - 7 * 86_400_000).reverse();
+  const today = partsIn(now, zone()).date;
+  const counts = { good: 0, wait: 0, bad: 0 };
+  for (const post of posts.filter(item => partsIn(Date.parse(item.scheduledAt), zone()).date === today)) {
+    for (const key of postTargets(post)) {
+      const tone = deliveryState(post, key).tone;
+      if (tone in counts) counts[tone]++;
+    }
+  }
+  const next = upcoming[0];
+  const issues = collectIssues();
+  const active = app.runs.filter(isActive);
+
+  const hero = el('section', { class: 'card' },
+    el('div', { class: 'hero' },
+      el('div', {},
+        el('div', { class: 'state' }, el('span', { class: 'dot ' + (settings.paused ? 'off' : 'on') }), settings.paused ? 'Posting is stopped' : 'Posting automatically'),
+        el('p', { class: 'muted', style: 'margin-top:4px' }, settings.paused
+          ? 'Nothing is made or posted until you press Keep going.'
+          : next ? `Next: ${when(next.scheduledAt)} · ${kindNames[next.kind]} · ${postTargets(next).map(key => platformInfo[key].name).join(', ')}`
+            : 'The next posts are made every evening at about 20:45.'),
+      ),
+      settings.paused
+        ? el('button', { class: 'btn go', disabled: app.busy, onclick: keepGoing }, '▶ Keep going')
+        : el('button', { class: 'btn danger', disabled: app.busy, onclick: stopAll }, '■ Stop all'),
+    ),
+    el('div', { class: 'stats' },
+      el('div', { class: 'stat' }, el('b', {}, counts.good), el('span', { class: 'small muted' }, 'posted today')),
+      el('div', { class: 'stat' }, el('b', {}, counts.wait), el('span', { class: 'small muted' }, 'waiting today')),
+      el('div', { class: 'stat' }, el('b', { style: counts.bad ? 'color:var(--bad)' : '' }, counts.bad), el('span', { class: 'small muted' }, 'failed today')),
+      el('div', { class: 'stat' }, el('b', {}, upcoming.length), el('span', { class: 'small muted' }, 'in the queue')),
+    ),
+  );
+
+  const working = active.length ? el('div', { class: 'banner tone-wait', id: 'activity-banner' },
+    el('span', { class: 'spinner' }),
+    el('span', {}, 'GitHub is working: ' + active.map(run => `${run.name} (${run.status === 'queued' ? 'waiting to start' : 'started ' + ago(run.run_started_at ?? run.created_at)})`).join(', ')),
+    el('a', { href: active[0].html_url, target: '_blank', rel: 'noopener' }, 'Watch'),
+  ) : el('div', { id: 'activity-banner' });
+
+  const attention = el('section', { class: 'card' },
+    el('h2', {}, issues.some(issue => issue.tone === 'bad') ? 'Needs attention' : issues.length ? 'Good to know' : 'Health'),
+    issues.length
+      ? el('ul', { class: 'issues' }, issues.map(issue => el('li', { class: 'tone-' + issue.tone },
+        el('span', { class: 'icon' }, icons[issue.tone]), el('span', {}, issue.text),
+        issue.link ? el('a', { href: issue.link, target: '_blank', rel: 'noopener' }, 'Details') : null)))
+      : el('ul', { class: 'issues' }, el('li', { class: 'tone-good' }, el('span', { class: 'icon' }, '✓'), el('span', {}, 'Everything is working.'))),
+  );
+
+  const status = app.status;
+  const connectionRows = platformKeys.map(key => {
+    const enabled = settings.platforms[key].enabled;
+    const channel = status?.channels?.find(item => item.service === key);
+    let tone = 'muted';
+    let text = 'Switched off';
+    if (enabled) {
+      if (!status?.buffer?.ok) [tone, text] = ['muted', 'Not checked yet'];
+      else if (!channel) [tone, text] = ['bad', 'Not connected in Buffer'];
+      else if (!channel.connected) [tone, text] = ['bad', 'Disconnected'];
+      else if (channel.locked) [tone, text] = ['bad', 'Locked'];
+      else if (channel.queuePaused) [tone, text] = ['warn', 'Queue paused'];
+      else [tone, text] = ['good', 'Connected'];
+    }
+    return el('li', {}, el('b', { style: 'min-width:90px' }, platformInfo[key].name),
+      el('span', { class: 'chip tone-' + tone }, icons[tone], ' ', text), channel?.name ? el('span', { class: 'small muted' }, channel.name) : null);
+  });
+  const connections = el('section', { class: 'card' },
+    el('div', { class: 'row spread' }, el('h2', {}, 'Connections'),
+      el('button', { class: 'btn small', disabled: app.busy, onclick: checkNow }, 'Check now')),
+    el('ul', { class: 'runs' },
+      el('li', {}, el('b', { style: 'min-width:90px' }, 'Buffer'),
+        status ? el('span', { class: 'chip tone-' + (status.buffer?.ok ? 'good' : 'bad') }, status.buffer?.ok ? '✓ Key works' : '✕ Key problem') : el('span', { class: 'chip tone-muted' }, '– Not checked yet')),
+      connectionRows,
+      el('li', {}, el('b', { style: 'min-width:90px' }, 'Groq ideas'),
+        status ? el('span', { class: 'chip tone-' + (status.groq?.ok ? 'good' : 'warn') }, status.groq?.ok ? '✓ Key works' : '! ' + (status.groq?.error ?? 'Not working')) : el('span', { class: 'chip tone-muted' }, '– Not checked yet')),
+    ),
+    el('p', { class: 'small muted', style: 'margin-top:8px' }, status ? 'Checked ' + ago(status.checkedAt) + '. Checked again every 2 hours.' : 'Press Check now to test the connections.'),
+  );
+
+  const plan = el('section', { class: 'card' },
+    el('div', { class: 'row spread' }, el('h2', {}, 'Daily plan'), el('button', { class: 'btn small', onclick: () => switchTab('schedule') }, 'Change')),
+    el('p', { style: 'font-weight:650' }, planSummary(settings)),
+    el('ul', { class: 'runs' }, [...settings.slots.map((slot, index) => ({ ...slot, label: ['1st', '2nd', '3rd'][index] })),
+      { time: settings.story.time, type: settings.story.enabled ? 'story' : 'off', label: 'Story' }]
+      .sort((a, b) => a.time.localeCompare(b.time))
+      .map(slot => {
+        const kind = slot.type === 'reel' ? 'video' : slot.type === 'post' ? 'image' : slot.type === 'story' ? 'story' : null;
+        const targets = kind ? targetsFor(kind, settings) : [];
+        return el('li', {}, el('b', { style: 'min-width:52px' }, slot.time),
+          kind ? el('span', { class: 'kind' }, kindNames[kind]) : el('span', { class: 'chip tone-muted' }, slot.label === 'Story' ? 'Story off' : 'Off'),
+          kind ? el('span', { class: 'small muted' }, targets.length ? targets.map(key => platformInfo[key].name).join(', ') : 'no platform is on for this') : null);
+      })),
+  );
+
+  return el('div', {},
+    hero, working, attention,
+    el('div', { class: 'grid2' }, connections, plan),
+    el('section', { class: 'card' },
+      el('div', { class: 'row spread' }, el('h2', {}, 'Coming up'),
+        upcoming.length && !settings.paused ? el('button', { class: 'btn small', disabled: app.busy, onclick: remakeNow }, 'Remake with current settings') : null),
+      upcoming.length ? el('div', { class: 'posts' }, upcoming.map(renderPost))
+        : el('p', { class: 'empty' }, settings.paused ? 'Posting is stopped.' : 'Nothing is waiting yet. The next posts are made at about 20:45 every evening.')),
+    el('section', { class: 'card' }, el('h2', {}, 'Last 7 days'),
+      recent.length ? el('div', { class: 'posts' }, recent.map(renderPost)) : el('p', { class: 'empty' }, 'No posts in the last 7 days yet.')),
+    renderRuns(),
+  );
+}
+function renderActivityOnly() {
+  const banner = document.getElementById('activity-banner');
+  const runsCard = document.getElementById('runs-card');
+  if (!banner || !runsCard) return;
+  const fresh = renderOverview();
+  banner.replaceWith(fresh.querySelector('#activity-banner'));
+  runsCard.replaceWith(fresh.querySelector('#runs-card'));
+}
+function renderPost(post) {
+  const targets = postTargets(post);
+  const thumb = el('button', { class: 'thumb', 'aria-label': 'Show the picture of ' + post.title, onclick: () => showPreview(post) },
+    post.kind === 'video' ? '▶' : post.kind === 'story' ? '◷' : '▣');
+  if (post.preview) loadPreview(post.preview).then(url => { if (url) thumb.replaceChildren(el('img', { src: url, alt: '' })); });
+  const music = post.musicId ? app.settings.cuts.find(cut => cut.id === post.musicId) : null;
+  return el('article', { class: 'post' },
+    thumb,
+    el('div', { class: 'body' },
+      el('div', { class: 'when' }, el('b', { style: 'color:var(--ink)' }, when(post.scheduledAt)), el('span', { class: 'kind' }, kindNames[post.kind] ?? post.kind),
+        post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null),
+      el('p', { class: 'title' }, post.title),
+      targets.length ? el('div', { class: 'chips' }, targets.map(key => {
+        const state = deliveryState(post, key);
+        const label = `${platformInfo[key].name}: ${state.text}`;
+        return state.link
+          ? el('a', { class: 'chip tone-' + state.tone, href: state.link, target: '_blank', rel: 'noopener', title: 'Open the post' }, icons[state.tone], ' ', label, ' ↗')
+          : el('span', { class: 'chip tone-' + state.tone }, icons[state.tone], ' ', label);
+      })) : el('span', { class: 'chip tone-muted' }, 'No platform is on for this post'),
+      el('details', { class: 'more' }, el('summary', {}, 'Captions' + (music ? ' and music' : '')),
+        music ? el('p', { style: 'margin-top:6px' }, `Music: ${music.name} (${clock(music.start)}–${clock(music.end)})`) : null,
+        Object.entries(post.captions ?? {}).filter(([key]) => targets.includes(key)).map(([key, text]) =>
+          el('div', {}, el('p', { style: 'margin-top:6px;font-weight:600' }, platformInfo[key]?.name ?? key), el('pre', {}, text)))),
+    ),
+  );
+}
+async function loadPreview(path) {
+  if (!app.previews.has(path)) {
+    app.previews.set(path, readRaw(path).then(async response => response ? URL.createObjectURL(await response.blob()) : null).catch(() => null));
+  }
+  return app.previews.get(path);
+}
+async function showPreview(post) {
+  const dialog = document.getElementById('viewer');
+  const url = post.preview ? await loadPreview(post.preview) : null;
+  dialog.replaceChildren(
+    url ? el('img', { src: url, alt: post.title }) : el('p', { class: 'empty', style: 'margin:16px' }, 'No picture for this post.'),
+    el('div', { class: 'row spread', style: 'padding:12px' }, el('span', { class: 'small muted' }, post.title),
+      el('button', { class: 'btn small', onclick: () => dialog.close() }, 'Close')),
+  );
+  dialog.showModal();
+}
+function renderRuns() {
+  const runs = app.runs.slice(0, 8);
+  const label = run => isActive(run) ? ['wait', run.status === 'queued' ? 'Waiting' : 'Running']
+    : run.conclusion === 'success' ? ['good', 'Done'] : run.conclusion === 'failure' ? ['bad', 'Failed']
+      : run.conclusion === 'cancelled' ? ['muted', 'Cancelled'] : ['muted', run.conclusion ?? run.status];
+  return el('section', { class: 'card', id: 'runs-card' },
+    el('h2', {}, 'Recent activity'),
+    runs.length ? el('ul', { class: 'runs' }, runs.map(run => {
+      const [tone, text] = label(run);
+      return el('li', {},
+        el('span', { class: 'chip tone-' + tone }, icons[tone], ' ', text),
+        el('span', {}, run.name),
+        el('span', { class: 'small muted' }, (run.event === 'schedule' ? 'automatic · ' : run.event === 'workflow_dispatch' ? 'from the dashboard · ' : '') + ago(run.created_at)),
+        el('a', { href: run.html_url, target: '_blank', rel: 'noopener' }, 'Details'));
+    })) : el('p', { class: 'empty' }, 'No runs yet.'),
+  );
+}
+
+// ---------- Schedule ----------
+function renderSchedule() {
+  const draft = app.draft ??= scheduleOf(app.settings);
+  const saved = JSON.stringify(scheduleOf(app.settings));
+  const dirty = () => JSON.stringify(draft) !== saved;
+  const errorsNode = el('div', { class: 'errors' });
+  const summaryNode = el('b', {});
+  const saveButton = el('button', { class: 'btn primary' }, 'Save');
+  const remake = el('input', { type: 'checkbox', checked: true });
+  const refresh = () => {
+    const errors = scheduleErrors(draft);
+    errorsNode.replaceChildren(...errors.map(text => el('p', {}, '• ' + text)));
+    summaryNode.textContent = planSummary(draft);
+    saveButton.disabled = app.busy || !dirty() || errors.length > 0;
+    for (const card of document.querySelectorAll('[data-platform]')) card.classList.toggle('disabled', !draft.platforms[card.dataset.platform].enabled);
+  };
+  const seg = (options, current, onPick) => {
+    const group = el('div', { class: 'seg', role: 'group' });
+    for (const [value, label] of options) {
+      group.append(el('button', {
+        type: 'button', class: value === 'off' ? 'off' : '', 'aria-pressed': String(value === current), onclick: event => {
+          for (const button of group.children) button.setAttribute('aria-pressed', 'false');
+          event.currentTarget.setAttribute('aria-pressed', 'true');
+          onPick(value);
+          refresh();
+        },
+      }, label));
+    }
+    return group;
+  };
+  const toggle = (checked, label, onChange, disabled = false) => el('label', { class: 'switch' },
+    el('input', { type: 'checkbox', checked, disabled, onchange: event => { onChange(event.target.checked); refresh(); } }),
+    el('span', { class: 'track' }), el('span', {}, label));
+  const timeInput = (value, onChange) => el('input', { type: 'time', value, required: true, oninput: event => { onChange(event.target.value); refresh(); } });
+
+  const slots = el('section', { class: 'card' },
+    el('h2', {}, 'Daily posts'),
+    el('p', { class: 'muted small' }, 'Three times a day. Choose a Reel (video with music), a Post (picture) or Off for each.'),
+    draft.slots.map((slot, index) => el('div', { class: 'slot' },
+      el('b', {}, ['1st', '2nd', '3rd'][index]),
+      timeInput(slot.time, value => { slot.time = value; }),
+      seg([['reel', 'Reel'], ['post', 'Post'], ['off', 'Off']], slot.type, value => { slot.type = value; }))),
+    el('div', { class: 'slot' },
+      el('b', {}, 'Story'),
+      timeInput(draft.story.time, value => { draft.story.time = value; }),
+      toggle(draft.story.enabled, 'Post a Story every day', value => { draft.story.enabled = value; })),
+    el('p', { style: 'margin-top:8px' }, 'Every day: ', summaryNode),
+  );
+
+  const connected = key => app.status?.channels?.find(channel => channel.service === key);
+  const platforms = el('section', { class: 'card' },
+    el('h2', {}, 'Platforms'),
+    el('p', { class: 'muted small', style: 'margin-bottom:10px' }, 'Switch a whole platform off, or only some kinds of post on it.'),
+    platformKeys.map(key => {
+      const info = platformInfo[key];
+      const value = draft.platforms[key];
+      const channel = connected(key);
+      const note = key === 'facebook' && !channel
+        ? 'Needs a Facebook Page connected in Buffer. The free Buffer plan allows 3 channels, and all 3 are in use.'
+        : app.status?.buffer?.ok && !channel ? 'Not connected in Buffer.' : channel && !channel.connected ? 'Disconnected in Buffer: open Buffer and click Reconnect.' : null;
+      return el('div', { class: 'platform' + (value.enabled ? '' : ' disabled'), 'data-platform': key },
+        el('div', { class: 'row spread' },
+          toggle(value.enabled, info.name, checked => { value.enabled = checked; }),
+          channel ? el('span', { class: 'small muted' }, channel.name) : null),
+        note ? el('p', { class: 'small', style: 'margin-top:6px;color:var(--warn)' }, note) : null,
+        el('div', { class: 'formats' }, Object.entries(info.formats).map(([format, label]) =>
+          toggle(value[format], label, checked => { value[format] = checked; }))),
+      );
+    }),
+  );
+
+  const extra = el('section', { class: 'card' },
+    el('h2', {}, 'More'),
+    el('div', { class: 'grid2', style: 'margin-top:0' },
+      el('label', { class: 'field' }, el('span', {}, 'YouTube Shorts are'),
+        el('select', { onchange: event => { draft.youtube.privacy = event.target.value; refresh(); } },
+          [['public', 'Public'], ['unlisted', 'Unlisted'], ['private', 'Private']].map(([value, label]) =>
+            el('option', { value, selected: draft.youtube.privacy === value }, label)))),
+      el('label', { class: 'field' }, el('span', {}, 'Time zone for all times'),
+        el('select', { onchange: event => { draft.timeZone = event.target.value; refresh(); } },
+          zones.map(([value, label]) => el('option', { value, selected: draft.timeZone === value }, label)))),
+    ),
+  );
+
+  saveButton.addEventListener('click', () => {
+    const remakeNow = remake.checked && !app.settings.paused && allPosts().some(post => Date.parse(post.scheduledAt) > Date.now());
+    act(async () => {
+      const change = clone(draft);
+      await updateSettings(settings => Object.assign(settings, change), 'Change the posting schedule (dashboard)');
+      if (remakeNow) await dispatch(config.postsWorkflow, { mode: 'apply' });
+      app.draft = null;
+    }, app.settings.paused ? 'Saved. Posting is stopped; the changes count once you press Keep going.'
+      : remakeNow ? 'Saved. The waiting posts are being remade with these settings. This takes about 3–6 minutes.'
+        : 'Saved. The changes apply from the next day that gets planned.');
+  });
+  const bar = el('div', { class: 'savebar' },
+    saveButton,
+    el('button', { class: 'btn', onclick: () => { app.draft = null; render(); } }, 'Undo changes'),
+    el('label', { class: 'row small' }, remake, 'Also remake the posts already waiting in Buffer'),
+    errorsNode,
+  );
+  queueMicrotask(refresh);
+  return el('div', {}, slots, platforms, extra, bar);
+}
+
+// ---------- Music ----------
+function closeEditor() {
+  app.editor?.audio?.pause();
+  app.editor = null;
+}
+async function songUrl(song) {
+  if (!app.songUrls.has(song.file)) {
+    app.songUrls.set(song.file, readRaw(song.file).then(async response => {
+      if (!response) throw new Error(song.file + ' is missing from the repository. Upload the song again.');
+      return URL.createObjectURL(await response.blob());
+    }));
+    app.songUrls.get(song.file).catch(() => app.songUrls.delete(song.file));
+  }
+  return app.songUrls.get(song.file);
+}
+let previewAudio = null;
+async function playCut(song, start, end, button) {
+  try {
+    previewAudio?.pause();
+    if (button) button.disabled = true;
+    const url = await songUrl(song);
+    const audio = previewAudio = new Audio(url);
+    await new Promise((resolve, reject) => { audio.onloadedmetadata = resolve; audio.onerror = () => reject(new Error('This browser cannot play the song.')); });
+    audio.currentTime = start;
+    const stop = () => { if (audio.currentTime >= (end ?? audio.duration)) audio.pause(); };
+    audio.addEventListener('timeupdate', stop);
+    await audio.play();
+  } catch (error) {
+    toast(error.message, 'bad');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+function renderMusic() {
+  const settings = app.settings;
+  const enabledCuts = settings.cuts.filter(cut => cut.enabled && settings.songs.some(song => song.id === cut.song));
+  const intro = el('section', { class: 'card' },
+    el('h2', {}, 'Music for Reels'),
+    el('p', { class: 'muted' }, 'Each Reel uses one cut that is switched on, picked at random, never the same cut twice in a row. A Reel lasts as long as its cut (5 to 120 seconds).'),
+    el('p', { style: 'margin-top:8px;font-weight:650' }, enabledCuts.length ? `${enabledCuts.length} cut${enabledCuts.length === 1 ? '' : 's'} switched on` : 'No cut is switched on: Reels are made without music.'),
+  );
+  const songs = settings.songs.map(song => {
+    const cuts = settings.cuts.filter(cut => cut.song === song.id);
+    return el('section', { class: 'card song' },
+      el('div', { class: 'row spread' },
+        el('div', {}, el('h2', { style: 'margin:0' }, '♪ ' + song.name), el('p', { class: 'small muted' }, song.file)),
+        el('div', { class: 'row' },
+          el('button', { class: 'btn small primary', onclick: () => openEditor(song, null) }, '+ New cut'),
+          el('button', { class: 'btn small', onclick: () => deleteSong(song) }, 'Delete song'))),
+      cuts.length ? cuts.map(cut => el('div', { class: 'cut' },
+        el('label', { class: 'switch', title: cut.enabled ? 'Switched on' : 'Switched off' },
+          el('input', { type: 'checkbox', checked: cut.enabled, disabled: app.busy, 'aria-label': 'Use ' + cut.name, onchange: event => setCutEnabled(cut, event.target.checked) }),
+          el('span', { class: 'track' })),
+        el('div', {}, el('b', {}, cut.name), el('p', { class: 'small muted' },
+          `${clock(cut.start)} – ${cut.end == null ? 'end' : clock(cut.end)}` + (cut.end == null ? '' : ` · ${Math.round((cut.end - cut.start) * 10) / 10} s`))),
+        el('div', { class: 'actions' },
+          el('button', { class: 'btn small', onclick: event => playCut(song, cut.start, cut.end, event.currentTarget) }, '▶ Play'),
+          el('button', { class: 'btn small', onclick: () => { previewAudio?.pause(); } }, '■'),
+          el('button', { class: 'btn small', onclick: () => openEditor(song, cut) }, 'Edit'),
+          el('button', { class: 'btn small', onclick: () => deleteCut(cut) }, 'Delete')),
+      )) : el('p', { class: 'empty', style: 'margin-top:10px' }, 'No cuts yet. Press + New cut.'),
+      app.editor?.song.id === song.id ? renderEditor() : null,
+    );
+  });
+  return el('div', {}, intro, songs, renderUpload());
+}
+function openEditor(song, cut) {
+  closeEditor();
+  previewAudio?.pause();
+  const count = app.settings.cuts.length + 1;
+  app.editor = {
+    song, original: cut,
+    cut: cut ? clone(cut) : { id: 'cut-' + Date.now().toString(36), song: song.id, name: 'Cut ' + pad(count), start: 0, end: 20, enabled: true },
+    duration: NaN, audio: null,
+  };
+  render();
+}
+function renderEditor() {
+  const editor = app.editor;
+  const cut = editor.cut;
+  const audio = el('audio', { controls: true, preload: 'metadata' });
+  editor.audio = audio;
+  const startInput = el('input', { type: 'number', min: 0, step: 0.1, value: cut.start });
+  const endInput = el('input', { type: 'number', min: 0, step: 0.1, value: cut.end ?? 0 });
+  const startRange = el('input', { type: 'range', min: 0, max: 300, step: 0.1, value: cut.start, 'aria-label': 'Start' });
+  const endRange = el('input', { type: 'range', min: 0, max: 300, step: 0.1, value: cut.end ?? 0, 'aria-label': 'End' });
+  const nameInput = el('input', { type: 'text', value: cut.name, maxlength: 40 });
+  const info = el('p', { class: 'small' });
+  const bar = el('i', {});
+  const head = el('b', {});
+  const saveButton = el('button', { class: 'btn primary' }, 'Save cut');
+  const update = () => {
+    const duration = editor.duration;
+    const length = cut.end - cut.start;
+    const problems = [];
+    if (!(length >= 5)) problems.push('A cut needs at least 5 seconds.');
+    if (length > 120) problems.push('A cut can be at most 120 seconds.');
+    if (Number.isFinite(duration) && cut.end > duration + 0.05) problems.push('The end is after the song ends (' + clock(duration) + ').');
+    if (!cut.name.trim()) problems.push('Give the cut a name.');
+    info.replaceChildren(problems.length ? el('span', { class: 'errors' }, problems.join(' ')) : el('span', { style: 'color:var(--good);font-weight:600' }, `✓ Reel length: ${Math.round(length * 10) / 10} seconds`));
+    saveButton.disabled = app.busy || problems.length > 0 || !Number.isFinite(duration);
+    if (Number.isFinite(duration) && duration > 0) {
+      bar.style.left = (cut.start / duration * 100) + '%';
+      bar.style.width = (Math.max(0, cut.end - cut.start) / duration * 100) + '%';
+    }
+  };
+  const setStart = value => { cut.start = Math.max(0, Math.round(Number(value) * 10) / 10 || 0); startInput.value = cut.start; startRange.value = cut.start; update(); };
+  const setEnd = value => { cut.end = Math.max(0, Math.round(Number(value) * 10) / 10 || 0); endInput.value = cut.end; endRange.value = cut.end; update(); };
+  startInput.addEventListener('input', () => setStart(startInput.value));
+  endInput.addEventListener('input', () => setEnd(endInput.value));
+  startRange.addEventListener('input', () => setStart(startRange.value));
+  endRange.addEventListener('input', () => setEnd(endRange.value));
+  nameInput.addEventListener('input', () => { cut.name = nameInput.value; update(); });
+  audio.addEventListener('timeupdate', () => {
+    if (Number.isFinite(editor.duration) && editor.duration > 0) head.style.left = (audio.currentTime / editor.duration * 100) + '%';
+    if (editor.playingCut && audio.currentTime >= cut.end) { audio.pause(); editor.playingCut = false; }
+  });
+  audio.addEventListener('loadedmetadata', () => {
+    editor.duration = audio.duration;
+    for (const range of [startRange, endRange]) range.max = Math.round(audio.duration * 10) / 10;
+    if (cut.end == null || !editor.original) setEnd(Math.min(cut.end ?? audio.duration, audio.duration));
+    loadNote.textContent = 'Song length ' + clock(audio.duration) + '. Play it, pause where you want, then press "Start here" or "End here".';
+    update();
+  });
+  const loadNote = el('p', { class: 'small muted' }, el('span', { class: 'spinner' }), ' Loading the song…');
+  songUrl(editor.song).then(url => { if (app.editor === editor) audio.src = url; })
+    .catch(error => { loadNote.textContent = error.message; loadNote.className = 'errors'; });
+  saveButton.addEventListener('click', () => {
+    const saved = { ...clone(cut), name: cut.name.trim(), start: cut.start, end: Math.min(cut.end, editor.duration) };
+    act(async () => {
+      await updateSettings(settings => {
+        const index = settings.cuts.findIndex(item => item.id === saved.id);
+        if (index >= 0) settings.cuts[index] = saved;
+        else settings.cuts.push(saved);
+      }, (editor.original ? 'Change' : 'Add') + ' music cut ' + saved.name + ' (dashboard)');
+      closeEditor();
+    }, 'Cut saved. New Reels can use it from the next posts that get made.');
+  });
+  queueMicrotask(update);
+  return el('div', { class: 'card editor' },
+    el('h3', {}, editor.original ? 'Edit ' + editor.original.name : 'New cut from ' + editor.song.name),
+    loadNote, audio,
+    el('div', { class: 'timeline', 'aria-hidden': 'true' }, bar, head),
+    el('div', { class: 'grid2', style: 'margin-top:6px' },
+      el('div', { class: 'range' },
+        el('label', { class: 'field' }, el('span', {}, 'Start (seconds)'), startInput), startRange,
+        el('button', { class: 'btn small', onclick: () => setStart(audio.currentTime) }, '⇤ Start here')),
+      el('div', { class: 'range' },
+        el('label', { class: 'field' }, el('span', {}, 'End (seconds)'), endInput), endRange,
+        el('button', { class: 'btn small', onclick: () => setEnd(audio.currentTime) }, 'End here ⇥')),
+    ),
+    el('label', { class: 'field', style: 'margin-top:10px' }, el('span', {}, 'Name'), nameInput),
+    el('div', { style: 'margin-top:8px' }, info),
+    el('div', { class: 'row', style: 'margin-top:12px' },
+      el('button', { class: 'btn', onclick: () => {
+        if (!audio.src) return;
+        audio.currentTime = cut.start;
+        editor.playingCut = true;
+        audio.play().catch(error => toast(error.message, 'bad'));
+      } }, '▶ Play this cut'),
+      saveButton,
+      el('button', { class: 'btn ghost', onclick: () => { closeEditor(); render(); } }, 'Cancel')),
+  );
+}
+function setCutEnabled(cut, enabled) {
+  const others = app.settings.cuts.filter(item => item.id !== cut.id && item.enabled).length;
+  if (!enabled && !others && !confirm('This is the last cut that is switched on. Reels will be made without music. Continue?')) {
+    render();
+    return;
+  }
+  act(() => updateSettings(settings => {
+    const target = settings.cuts.find(item => item.id === cut.id);
+    if (target) target.enabled = enabled;
+  }, `${enabled ? 'Use' : 'Stop using'} music cut ${cut.name} (dashboard)`), enabled ? cut.name + ' is switched on.' : cut.name + ' is switched off.');
+}
+function deleteCut(cut) {
+  if (!confirm(`Delete the cut "${cut.name}"? The song stays.`)) return;
+  act(() => updateSettings(settings => { settings.cuts = settings.cuts.filter(item => item.id !== cut.id); },
+    `Delete music cut ${cut.name} (dashboard)`), 'Cut deleted.');
+}
+function deleteSong(song) {
+  if (!confirm(`Delete the song "${song.name}" and all its cuts?`)) return;
+  act(async () => {
+    closeEditor();
+    await updateSettings(settings => {
+      settings.songs = settings.songs.filter(item => item.id !== song.id);
+      settings.cuts = settings.cuts.filter(item => item.song !== song.id);
+    }, `Delete song ${song.name} (dashboard)`);
+    const meta = await fileMeta(song.file);
+    if (meta?.sha) await api(contentPath(song.file), { method: 'DELETE', body: { message: `Delete song file ${song.file} (dashboard)`, sha: meta.sha, branch: config.branch } });
+  }, 'Song deleted.');
+}
+function renderUpload() {
+  const fileInput = el('input', { type: 'file', accept: '.mp3,.m4a,.aac,.wav,.ogg,.flac,audio/*' });
+  const nameInput = el('input', { type: 'text', placeholder: 'Song name', maxlength: 60 });
+  const note = el('p', { class: 'small muted' }, 'MP3 is best. Up to 25 MB, about 10 minutes of MP3.');
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (file && !nameInput.value) nameInput.value = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
+  });
+  const button = el('button', { class: 'btn primary', onclick: () => {
+    const file = fileInput.files[0];
+    const name = nameInput.value.trim();
+    const extension = file?.name.split('.').pop().toLowerCase();
+    if (!file) return toast('Choose a song file first.', 'bad');
+    if (!name) return toast('Give the song a name.', 'bad');
+    if (!['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac'].includes(extension)) return toast('Use an MP3, M4A, AAC, WAV, OGG or FLAC file.', 'bad');
+    if (file.size > config.maxSongBytes) return toast(`This file is ${(file.size / 1048576).toFixed(1)} MB. The limit is 25 MB: use an MP3 version of the song.`, 'bad');
+    let id = slugify(name);
+    while (app.settings.songs.some(song => song.id === id)) id = id.replace(/(-\d+)?$/, match => '-' + ((Number(match.slice(1)) || 1) + 1));
+    const path = `music/${id}.${extension}`;
+    act(async () => {
+      note.replaceChildren(el('span', { class: 'spinner' }), ` Uploading ${(file.size / 1048576).toFixed(1)} MB… keep this page open.`);
+      const content = await fileToBase64(file);
+      const existing = await fileMeta(path);
+      await api(contentPath(path), { method: 'PUT', body: { message: `Add song ${name} (dashboard)`, content, branch: config.branch, ...(existing?.sha ? { sha: existing.sha } : {}) } });
+      const settings = await updateSettings(current => { current.songs.push({ id, name, file: path }); }, `Add song ${name} (dashboard)`);
+      const song = settings.songs.find(item => item.id === id);
+      openEditor(song, null);
+    }, 'Song uploaded. Now make a cut: play it and choose where the Reel music starts and ends.');
+  } }, 'Upload song');
+  return el('section', { class: 'card' },
+    el('h2', {}, 'Add a song'),
+    el('div', { class: 'grid2', style: 'margin-top:0' },
+      el('label', { class: 'field' }, el('span', {}, 'Song file'), fileInput),
+      el('label', { class: 'field' }, el('span', {}, 'Name'), nameInput)),
+    el('div', { class: 'row', style: 'margin-top:12px' }, button, note),
+  );
+}
+
+// ---------- Start ----------
+function startAutoRefresh() {
+  clearInterval(app.refreshTimer);
+  app.refreshTimer = setInterval(() => {
+    if (app.session && document.visibilityState === 'visible' && !app.busy && !app.watchTimer) loadAll({ quiet: true });
+  }, 90_000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && app.session && Date.now() - app.loadedAt > 60_000) loadAll({ quiet: true });
+});
+window.addEventListener('beforeunload', event => {
+  if (app.busy || app.tab === 'schedule' && app.draft && app.settings && JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings))) event.preventDefault();
+});
+document.getElementById('viewer').addEventListener('click', event => { if (event.target.id === 'viewer') event.target.close(); });
+const startTab = location.hash.slice(1);
+if (['overview', 'schedule', 'music'].includes(startTab)) app.tab = startTab;
+app.session = loadSession();
+render();
+if (app.session) {
+  loadAll();
+  startAutoRefresh();
+}
+</script>
+</body>
+</html>
