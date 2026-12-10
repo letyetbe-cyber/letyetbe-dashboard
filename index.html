@@ -85,7 +85,9 @@ header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb
 .posts { display: grid; gap: 10px; }
 .post { display: flex; gap: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--card); }
 .thumb { flex: none; width: 64px; height: 96px; border-radius: 9px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-size: 22px; overflow: hidden; cursor: zoom-in; border: 0; padding: 0; }
+.thumb { position: relative; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff; font-size: 13px; display: grid; place-items: center; padding-left: 2px; }
 .post .body { min-width: 0; flex: 1; }
 .post .when { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .kind { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 7px; border-radius: 6px; background: var(--brand-soft); color: var(--brand); }
@@ -142,7 +144,8 @@ input[type=range] { width: 100%; accent-color: var(--brand); }
 .empty { padding: 14px; border-radius: 10px; background: var(--soft); color: var(--muted); text-align: center; }
 dialog { border: 0; border-radius: 16px; padding: 0; max-width: min(94vw, 420px); background: var(--card); color: var(--ink); }
 dialog::backdrop { background: rgba(10, 8, 20, .6); }
-dialog img { display: block; width: 100%; height: auto; }
+dialog img, dialog video { display: block; width: 100%; height: auto; max-height: 78vh; object-fit: contain; background: #000; }
+dialog .stage { min-height: 120px; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } .switch span.track, .switch span.track::after { transition: none; } }
@@ -158,6 +161,7 @@ dialog img { display: block; width: 100%; height: auto; }
 const config = {
   repo: 'letyetbe-cyber/letyetbe-autopost',
   branch: 'main',
+  previewBranch: 'previews', // pictures and Reel videos; each daily run replaces this branch
   postsWorkflow: 'daily-posts.yml',
   statusWorkflow: 'status.yml',
   storageKey: 'letyetbe-dashboard',
@@ -302,13 +306,20 @@ async function api(path, { method = 'GET', body, accept = 'application/vnd.githu
 }
 const repoPath = path => `/repos/${app.session.repo}/${path}`;
 const contentPath = path => repoPath('contents/' + path.split('/').map(encodeURIComponent).join('/'));
-async function readRaw(path) {
+async function readRaw(path, ref = config.branch) {
   try {
-    return await api(contentPath(path) + '?ref=' + config.branch, { accept: 'application/vnd.github.raw+json' });
+    return await api(contentPath(path) + '?ref=' + encodeURIComponent(ref), { accept: 'application/vnd.github.raw+json' });
   } catch (error) {
     if (error.status === 404) return null;
     throw error;
   }
+}
+// GitHub sends every file as plain bytes. Phones (iPhones most of all) only play audio and video whose type is named.
+const mediaTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', mp4: 'video/mp4', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac' };
+async function blobUrl(response, path) {
+  const type = mediaTypes[path.split('.').pop().toLowerCase()];
+  const data = await response.blob();
+  return URL.createObjectURL(type ? new Blob([data], { type }) : data);
 }
 async function readJsonFile(path) {
   const response = await readRaw(path);
@@ -594,7 +605,9 @@ function signOut(message = '') {
   app.session = null;
   app.settings = app.history = app.lastRun = app.status = null;
   app.error = message;
-  for (const url of [...app.previews.values(), ...app.songUrls.values()]) if (typeof url === 'string') URL.revokeObjectURL(url);
+  for (const pending of [...app.previews.values(), ...app.songUrls.values()]) {
+    Promise.resolve(pending).then(url => { if (typeof url === 'string') URL.revokeObjectURL(url); }).catch(() => {});
+  }
   app.previews.clear();
   app.songUrls.clear();
   render();
@@ -807,9 +820,13 @@ function renderActivityOnly() {
 }
 function renderPost(post) {
   const targets = postTargets(post);
-  const thumb = el('button', { class: 'thumb', 'aria-label': 'Show the picture of ' + post.title, onclick: () => showPreview(post) },
+  const thumb = el('button', { class: 'thumb', 'aria-label': (post.video ? 'Play ' : 'Show the picture of ') + post.title, onclick: () => showPreview(post) },
     post.kind === 'video' ? '▶' : post.kind === 'story' ? '◷' : '▣');
-  if (post.preview) loadPreview(post.preview).then(url => { if (url) thumb.replaceChildren(el('img', { src: url, alt: '' })); });
+  if (post.preview) {
+    loadPreview(post.preview).then(url => {
+      if (url) thumb.replaceChildren(el('img', { src: url, alt: '' }), post.video ? el('span', { class: 'play', 'aria-hidden': 'true' }, '▶') : null);
+    });
+  }
   const music = post.musicId ? app.settings.cuts.find(cut => cut.id === post.musicId) : null;
   return el('article', { class: 'post' },
     thumb,
@@ -831,21 +848,46 @@ function renderPost(post) {
     ),
   );
 }
-async function loadPreview(path) {
-  if (!app.previews.has(path)) {
-    app.previews.set(path, readRaw(path).then(async response => response ? URL.createObjectURL(await response.blob()) : null).catch(() => null));
+// A post names its picture (and a Reel its video) on the previews branch.
+// Posts made before that named a picture in state/previews on the main branch.
+async function loadPreview(name, retry = false) {
+  if (retry && app.previews.has(name) && await app.previews.get(name) === null) app.previews.delete(name);
+  if (!app.previews.has(name)) {
+    const ref = name.includes('/') ? config.branch : config.previewBranch;
+    app.previews.set(name, readRaw(name, ref).then(response => response ? blobUrl(response, name) : null).catch(() => null));
   }
-  return app.previews.get(path);
+  return app.previews.get(name);
 }
+let previewTurn = 0;
 async function showPreview(post) {
   const dialog = document.getElementById('viewer');
-  const url = post.preview ? await loadPreview(post.preview) : null;
-  dialog.replaceChildren(
-    url ? el('img', { src: url, alt: post.title }) : el('p', { class: 'empty', style: 'margin:16px' }, 'No picture for this post.'),
+  const stage = el('div', { class: 'stage' }, el('p', { class: 'empty', style: 'margin:16px' }, post.video ? 'Loading the Reel…' : 'Loading…'));
+  const turn = ++previewTurn;
+  dialog.replaceChildren(stage,
     el('div', { class: 'row spread', style: 'padding:12px' }, el('span', { class: 'small muted' }, post.title),
-      el('button', { class: 'btn small', onclick: () => dialog.close() }, 'Close')),
-  );
-  dialog.showModal();
+      el('button', { class: 'btn small', onclick: () => dialog.close() }, 'Close')));
+  if (!dialog.open) dialog.showModal();
+  const [picture, video] = await Promise.all([
+    post.preview ? loadPreview(post.preview, true) : null,
+    post.video ? loadPreview(post.video, true) : null,
+  ]);
+  if (!dialog.open || turn !== previewTurn) return; // closed, or another post was opened meanwhile
+  if (video) {
+    const player = el('video', { src: video, poster: picture, controls: true, playsInline: true, preload: 'auto' });
+    player.addEventListener('error', () => stage.replaceChildren(
+      picture ? el('img', { src: picture, alt: post.title }) : null,
+      el('p', { class: 'empty', style: 'margin:16px' }, 'This browser could not play the video. It is in Buffer too.')), { once: true });
+    stage.replaceChildren(player);
+    player.play().catch(() => {}); // Some browsers want a tap on ▶ first.
+  } else {
+    stage.replaceChildren(
+      picture ? el('img', { src: picture, alt: post.title }) : null,
+      post.kind === 'video'
+        ? el('p', { class: 'small muted', style: 'margin:10px 12px 0' }, post.preview && !post.video
+          ? 'This Reel was made before the dashboard could play videos, so only its picture is here. Open it in Buffer to watch it. New Reels play here with their music.'
+          : 'The video is not here. Open it in Buffer to watch it.')
+        : picture ? null : el('p', { class: 'empty', style: 'margin:16px' }, 'No picture for this post.'));
+  }
 }
 function renderRuns() {
   const runs = app.runs.slice(0, 8);
@@ -979,7 +1021,7 @@ async function songUrl(song) {
   if (!app.songUrls.has(song.file)) {
     app.songUrls.set(song.file, readRaw(song.file).then(async response => {
       if (!response) throw new Error(song.file + ' is missing from the repository. Upload the song again.');
-      return URL.createObjectURL(await response.blob());
+      return blobUrl(response, song.file);
     }));
     app.songUrls.get(song.file).catch(() => app.songUrls.delete(song.file));
   }
@@ -1209,6 +1251,9 @@ function startAutoRefresh() {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && app.session && Date.now() - app.loadedAt > 60_000) loadAll({ quiet: true });
+});
+document.getElementById('viewer').addEventListener('close', event => {
+  for (const media of event.target.querySelectorAll('video')) media.pause();
 });
 window.addEventListener('beforeunload', event => {
   if (app.busy || app.tab === 'schedule' && app.draft && app.settings && JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings))) event.preventDefault();
