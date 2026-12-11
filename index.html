@@ -152,6 +152,17 @@ dialog { border: 0; border-radius: 16px; padding: 0; max-width: min(94vw, 420px)
 dialog::backdrop { background: rgba(10, 8, 20, .6); }
 dialog img, dialog video { display: block; width: 100%; height: auto; max-height: 78vh; object-fit: contain; background: #000; }
 dialog .stage { min-height: 120px; }
+/* Templates page: a thumbnail per template, and the editor where you draw the text box. */
+.tthumb { flex: none; width: 44px; border-radius: 6px; overflow: hidden; background: var(--soft); display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+.tthumb img, .tthumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.teditor { display: grid; gap: 16px; grid-template-columns: 1fr; margin-top: 10px; }
+@media (min-width: 760px) { .teditor { grid-template-columns: minmax(240px, 320px) 1fr; } }
+.tstage { position: relative; width: 100%; max-width: 320px; overflow: hidden; border-radius: 10px; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.tstage img, .tstage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.tbox { position: absolute; border: 2px dashed rgba(255, 255, 255, .95); outline: 1px solid rgba(0, 0, 0, .55); cursor: move; display: flex; align-items: center; }
+.ttext { width: 100%; pointer-events: none; overflow: hidden; }
+.thandle { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--brand); border: 2px solid #fff; cursor: nwse-resize; }
+input[type=color] { width: 54px; height: 40px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } .switch span.track, .switch span.track::after { transition: none; } }
@@ -172,6 +183,8 @@ const config = {
   statusWorkflow: 'status.yml',
   storageKey: 'letyetbe-dashboard',
   maxSongBytes: 25 * 1024 * 1024,
+  maxPictureBytes: 10 * 1024 * 1024, // template pictures
+  maxVideoBytes: 25 * 1024 * 1024, // Reel template videos
 };
 const platformInfo = {
   instagram: { name: 'Instagram', formats: { reel: 'Reels', post: 'Posts', story: 'Stories' } },
@@ -189,6 +202,22 @@ const transitionNames = [
   ['zoomin', 'Zoom in'], ['radial', 'Clock wipe'], ['random', 'Random: a different one each time'], ['none', 'None: cut straight to the next text'],
 ];
 const kindSwitch = { video: 'reel', image: 'post', story: 'story' };
+// Your own templates. The same sizes, fonts and limits as generator/templates.mjs.
+const templateTypes = {
+  post: { name: 'Post', plural: 'Posts', ratio: '4 / 5', shape: '4:5', size: '1080 × 1350', height: 1350 },
+  story: { name: 'Story', plural: 'Stories', ratio: '9 / 16', shape: '9:16', size: '1080 × 1920', height: 1920 },
+  reel: { name: 'Reel', plural: 'Reels', ratio: '9 / 16', shape: '9:16', size: '1080 × 1920', height: 1920, video: true },
+};
+const templateUses = [['system', 'System designs'], ['mine', 'My templates'], ['mix', 'Mix']];
+// [name on the runner, label, CSS font for the preview, line height GDI+ uses for it]
+const templateFonts = [
+  ['Georgia', 'Georgia (classic serif)', 'Georgia, "Times New Roman", serif', 1.14],
+  ['Segoe UI', 'Segoe UI (clean)', '"Segoe UI", system-ui, sans-serif', 1.33],
+  ['Trebuchet MS', 'Trebuchet (friendly)', '"Trebuchet MS", "Segoe UI", sans-serif', 1.16],
+  ['Impact', 'Impact (bold poster)', 'Impact, "Arial Black", sans-serif', 1.22],
+];
+const templateSizes = { large: ['Large', 120], medium: ['Medium', 84], small: ['Small', 60] };
+const isVideoFile = file => /\.mp4$/i.test(file);
 const formatNames = {
   instagram: { video: 'Reel', image: 'Post', story: 'Story' },
   threads: { video: 'Video post', image: 'Image post' },
@@ -206,6 +235,7 @@ const app = {
   session: null, settings: null, history: null, lastRun: null, status: null, runs: [],
   tab: 'overview', draft: null, loading: false, loadedAt: 0, error: '',
   previews: new Map(), songUrls: new Map(), editor: null, watchUntil: 0, watchTimer: null, refreshTimer: null,
+  templateEditor: null, fileUrls: new Map(),
 };
 
 // ---------- Small helpers ----------
@@ -427,6 +457,10 @@ function normalizeSettings(raw) {
     secondsPerText: number(s.reel?.secondsPerText, 4),
     zoom: s.reel?.zoom === true,
   };
+  s.templates = Object.fromEntries(Object.keys(templateTypes).map(type => {
+    const value = s.templates?.[type];
+    return [type, { use: templateUses.some(([id]) => id === value?.use) ? value.use : 'system', items: Array.isArray(value?.items) ? value.items : [] }];
+  }));
   return s;
 }
 function scheduleOf(settings) {
@@ -646,11 +680,13 @@ function signOut(message = '') {
   app.session = null;
   app.settings = app.history = app.lastRun = app.status = null;
   app.error = message;
-  for (const pending of [...app.previews.values(), ...app.songUrls.values()]) {
+  for (const pending of [...app.previews.values(), ...app.songUrls.values(), ...app.fileUrls.values()]) {
     Promise.resolve(pending).then(url => { if (typeof url === 'string') URL.revokeObjectURL(url); }).catch(() => {});
   }
   app.previews.clear();
   app.songUrls.clear();
+  app.fileUrls.clear();
+  app.templateEditor = null;
   render();
 }
 function renderSignIn() {
@@ -705,7 +741,8 @@ function render() {
   const body = !app.settings
     ? el('div', { class: 'card center muted' }, app.error ? el('p', { class: 'errors' }, app.error) : el('p', {}, el('span', { class: 'spinner' }), ' Loading…'),
       app.error ? el('button', { class: 'btn', style: 'margin-top:10px', onclick: () => loadAll() }, 'Try again') : null)
-    : app.tab === 'schedule' ? renderSchedule() : app.tab === 'content' ? renderContent() : app.tab === 'music' ? renderMusic() : renderOverview();
+    : app.tab === 'schedule' ? renderSchedule() : app.tab === 'content' ? renderContent() : app.tab === 'templates' ? renderTemplates()
+      : app.tab === 'music' ? renderMusic() : renderOverview();
   root.replaceChildren(renderHeaderNode(), el('main', { class: 'wrap' }, app.error && app.settings ? el('div', { class: 'banner tone-bad' }, app.error) : null, body));
 }
 function renderHeader() {
@@ -713,7 +750,7 @@ function renderHeader() {
 }
 function renderHeaderNode() {
   const paused = app.settings?.paused;
-  const tabs = [['overview', 'Overview'], ['schedule', 'Schedule'], ['content', 'Content'], ['music', 'Music']];
+  const tabs = [['overview', 'Overview'], ['schedule', 'Schedule'], ['content', 'Content'], ['templates', 'Templates'], ['music', 'Music']];
   return el('header', { class: 'top' },
     el('div', { class: 'topbar' },
       el('div', { class: 'logo' }, el('i', {}, '♥'), 'Letyetbe'),
@@ -727,17 +764,19 @@ function renderHeaderNode() {
     }, label))),
   );
 }
-// True when the Schedule or Content page has changes that are not saved yet.
+// True when the Schedule, Content or Templates page has changes that are not saved yet.
 function unsavedChanges() {
   if (!app.settings) return false;
   if (app.tab === 'schedule' && app.draft) return JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings));
   if (app.tab === 'content' && app.contentDraft) return JSON.stringify(app.contentDraft) !== JSON.stringify(contentOf(app.settings));
+  if (app.tab === 'templates' && app.templateEditor) return JSON.stringify(app.templateEditor.item) !== JSON.stringify(app.templateEditor.original);
   return false;
 }
 function switchTab(id) {
   if (id !== app.tab && unsavedChanges() && !confirm('You have unsaved changes on this page. Leave without saving?')) return;
   if (id !== 'schedule') app.draft = null;
   if (id !== 'content') app.contentDraft = null;
+  if (id !== 'templates') app.templateEditor = null;
   if (id !== 'music') closeEditor();
   app.tab = id;
   history.replaceState(null, '', '#' + id);
@@ -1182,7 +1221,8 @@ function renderContent() {
 
   const reelCard = el('section', { class: 'card' },
     el('h2', {}, 'Reel video'),
-    el('p', { class: 'hint' }, 'A Reel shows one text at a time: the opening line, up to 8 extra lines from Groq, the two main lines, then your logo and website until the music ends.'),
+    el('p', { class: 'hint' }, 'A Reel shows one text at a time: the opening line, up to 8 extra lines from Groq, the two main lines, then your logo and website until the music ends. ' +
+      'These settings are also used for Reels made with your picture templates; video templates fade their texts in and out.'),
     el('div', { class: 'grid2', style: 'margin-top:12px' },
       el('label', { class: 'field' }, el('span', {}, 'Change between texts'),
         el('select', { onchange: event => { draft.reel.transition = event.target.value; refresh(); } },
@@ -1260,6 +1300,7 @@ function renderSample(post) {
       el('div', { class: 'when' }, el('span', { class: 'kind' }, kindNames[post.kind] ?? post.kind),
         post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null,
         el('span', {}, post.contentSource === 'groq' ? 'written by Groq' : 'built-in idea'),
+        el('span', {}, post.template ? 'your template: ' + (templateName(post.template) ?? 'deleted') : 'system design'),
         post.trend?.title ? el('span', {}, 'trend: ' + post.trend.title) : null),
       el('p', { class: 'title' }, post.title),
       music ? el('p', { class: 'small muted' }, 'Music: ' + music.name) : null,
@@ -1269,6 +1310,286 @@ function renderSample(post) {
           el('div', { style: 'margin-top:6px' }, el('b', { class: 'small' }, (platformInfo[key]?.name ?? key) + (key === 'youtube' ? ' description' : '')), el('pre', {}, text)))),
     ),
   );
+}
+
+// ---------- Templates ----------
+// A file in the repository (a template) as a link this page can show. Kept while the page is open.
+function repoFileUrl(path) {
+  if (!app.fileUrls.has(path)) {
+    const pending = readRaw(path).then(response => {
+      if (!response) throw new Error(path + ' is missing from the repository. Delete this template and upload it again.');
+      return blobUrl(response, path);
+    });
+    app.fileUrls.set(path, pending);
+    pending.catch(() => app.fileUrls.delete(path));
+  }
+  return app.fileUrls.get(path);
+}
+function templateName(id) {
+  for (const group of Object.values(app.settings.templates)) {
+    const item = group.items.find(entry => entry.id === id);
+    if (item) return item.name;
+  }
+  return null;
+}
+function websiteHost() {
+  try { return new URL(app.settings.website).hostname; } catch { return 'your website'; }
+}
+const sampleTexts = { short: ['Your kindness', 'is not small.'], long: ['Some people make a whole room', 'feel lighter just by being there.'] };
+function renderTemplates() {
+  const intro = el('section', { class: 'card' },
+    el('h2', {}, 'Your templates'),
+    el('p', { class: 'muted' }, 'Use your own designs. Upload a picture (or a video for Reels), draw the box where the text goes, and choose how the text looks. Each post’s text is written into that box.'),
+    el('ul', { class: 'hint', style: 'margin:8px 0 0;padding-left:18px' },
+      el('li', {}, el('b', {}, 'System designs: '), 'only the built-in designs.'),
+      el('li', {}, el('b', {}, 'My templates: '), 'always one of yours, a different one each time when you have several.'),
+      el('li', {}, el('b', {}, 'Mix: '), 'yours or a built-in design, picked at random for each post.')),
+    el('p', { class: 'hint', style: 'margin-top:8px' }, 'Changes apply to the posts made from now on. To redo the posts already waiting in Buffer, press “Remake with current settings” on the Overview page. ' +
+      'To see real results first, press “Make test posts” on the Content page.'),
+  );
+  return el('div', {}, intro, Object.entries(templateTypes).map(([type, info]) => renderTemplateGroup(type, info)));
+}
+function renderTemplateGroup(type, info) {
+  const group = app.settings.templates[type];
+  const editing = app.templateEditor?.type === type ? app.templateEditor : null;
+  return el('section', { class: 'card', id: 'templates-' + type },
+    el('div', { class: 'row spread' }, el('h2', { style: 'margin:0' }, info.plural), el('span', { class: 'small muted' }, `${info.shape} · ${info.size} pixels`)),
+    el('div', { class: 'seg', role: 'group', 'aria-label': 'Designs for ' + info.plural, style: 'margin-top:10px' },
+      templateUses.map(([value, label]) => el('button', {
+        type: 'button', 'aria-pressed': String(group.use === value), disabled: app.busy, onclick: () => setTemplateUse(type, value, label),
+      }, label))),
+    group.use !== 'system' && !group.items.some(item => item.enabled !== false)
+      ? el('div', { class: 'banner tone-warn' }, `No ${info.name} template is switched on yet, so the system designs are used. Upload one below.`) : null,
+    group.items.length
+      ? el('div', { style: 'margin-top:8px' }, group.items.map(item => editing?.item.id === item.id ? renderTemplateEditor() : renderTemplateRow(type, item)))
+      : el('p', { class: 'empty', style: 'margin-top:12px' }, `No ${info.name} templates yet.`),
+    renderTemplateUpload(type, info),
+  );
+}
+function renderTemplateRow(type, item) {
+  const info = templateTypes[type];
+  const font = templateFonts.find(([id]) => id === item.font);
+  const thumb = el('div', { class: 'tthumb', style: `aspect-ratio:${info.ratio}` }, '…');
+  repoFileUrl(item.file).then(url => setChildren(thumb, isVideoFile(item.file)
+    ? el('video', { src: url + '#t=0.1', muted: true, playsInline: true, preload: 'metadata' })
+    : el('img', { src: url, alt: '' })))
+    .catch(error => { thumb.textContent = '!'; thumb.title = error.message; });
+  return el('div', { class: 'cut' },
+    el('label', { class: 'switch', title: item.enabled !== false ? 'Switched on' : 'Switched off' },
+      el('input', { type: 'checkbox', checked: item.enabled !== false, disabled: app.busy, 'aria-label': 'Use ' + item.name, onchange: event => setTemplateEnabled(type, item, event.target.checked) }),
+      el('span', { class: 'track' })),
+    el('div', { class: 'row', style: 'flex-wrap:nowrap;gap:12px' }, thumb,
+      el('div', { style: 'min-width:0' }, el('b', { style: 'overflow-wrap:anywhere' }, item.name),
+        el('p', { class: 'small muted' }, [isVideoFile(item.file) ? 'Video' : 'Picture', font ? font[0] : item.font, (templateSizes[item.size] ?? templateSizes.large)[0] + ' text'].join(' · ')))),
+    el('div', { class: 'actions' },
+      el('button', { class: 'btn small', disabled: app.busy, onclick: () => openTemplateEditor(type, item) }, 'Edit text box'),
+      el('button', { class: 'btn small', disabled: app.busy, onclick: () => deleteTemplate(type, item) }, 'Delete')),
+  );
+}
+function openTemplateEditor(type, item) {
+  if (unsavedChanges() && !confirm('Leave the template you are editing without saving?')) return;
+  app.templateEditor = { type, original: clone(item), item: clone(item), sample: 'short' };
+  render();
+  requestAnimationFrame(() => document.getElementById('template-editor')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+}
+function renderTemplateEditor() {
+  const editor = app.templateEditor;
+  const { type, item } = editor;
+  const info = templateTypes[type];
+  const video = isVideoFile(item.file);
+  const media = video ? el('video', { muted: true, loop: true, playsInline: true, autoplay: true, preload: 'auto' }) : el('img', { alt: '' });
+  const text = el('div', { class: 'ttext' });
+  const handle = el('span', { class: 'thandle', 'aria-hidden': 'true' });
+  const box = el('div', { class: 'tbox' }, text, handle);
+  const stage = el('div', { class: 'tstage', style: `aspect-ratio:${info.ratio}`, role: 'img',
+    'aria-label': 'Template preview. Drag on it to draw the text box, drag the box to move it, or drag its corner to resize it.' }, media, box);
+  const boxInfo = el('p', { class: 'small muted', style: 'margin-top:6px' });
+  const saveButton = el('button', { class: 'btn primary' }, 'Save');
+  repoFileUrl(item.file).then(url => { media.src = url; }).catch(error => { boxInfo.textContent = error.message; boxInfo.className = 'errors'; });
+
+  // Shows the sample text the way the engine draws it: the biggest size that fits the box, keeping each line
+  // on one row down to 40% of the biggest size, then letting long lines wrap between words.
+  const layout = () => {
+    const b = item.box;
+    Object.assign(box.style, { left: b.x * 100 + '%', top: b.y * 100 + '%', width: b.w * 100 + '%', height: b.h * 100 + '%' });
+    const font = templateFonts.find(([id]) => id === item.font) ?? templateFonts[0];
+    const scale = stage.clientWidth / 1080;
+    Object.assign(text.style, { fontFamily: font[2], fontWeight: item.bold ? '700' : '400', color: item.color, textAlign: item.align, lineHeight: String(font[3]) });
+    text.textContent = (editor.sample === 'website' ? [websiteHost()] : sampleTexts[editor.sample]).join('\n');
+    const max = (templateSizes[item.size] ?? templateSizes.large)[1];
+    let size = 16;
+    const tryFit = (px, wrap) => {
+      text.style.whiteSpace = wrap ? 'pre-wrap' : 'pre';
+      text.style.fontSize = px * scale + 'px';
+      return text.scrollHeight <= box.clientHeight + 1 && text.scrollWidth <= box.clientWidth + 1;
+    };
+    search: for (const [wrap, lowest] of [[false, Math.max(28, Math.floor(max * 0.4))], [true, 16]]) {
+      for (let px = max; px >= lowest; px -= 2) {
+        if (tryFit(px, wrap)) { size = px; break search; }
+      }
+    }
+    if (size === 16) tryFit(16, true);
+    const offset = Math.max(2, size * 0.045) * scale;
+    text.style.textShadow = item.shadow ? `${offset}px ${offset}px 0 rgba(0,0,0,.27), ${offset / 2}px ${offset / 2}px 0 rgba(0,0,0,.35)` : 'none';
+    boxInfo.textContent = `Text box: ${Math.round(b.w * 100)}% wide and ${Math.round(b.h * 100)}% tall. This text gets about ${size} px (the most is ${max} px).`;
+    saveButton.disabled = app.busy || !item.name.trim();
+  };
+  new ResizeObserver(() => layout()).observe(stage);
+
+  // Drawing, moving and resizing the box, with a mouse or a finger. The box is kept in fractions of the picture.
+  let drag = null;
+  const round = value => Math.round(value * 1000) / 1000;
+  const pointAt = event => {
+    const rect = stage.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)), y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)) };
+  };
+  stage.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    drag = { mode: event.target === handle ? 'resize' : box.contains(event.target) ? 'move' : 'draw', start: pointAt(event), box: { ...item.box } };
+    try { stage.setPointerCapture(event.pointerId); } catch { /* keeps working without capture */ }
+  });
+  stage.addEventListener('pointermove', event => {
+    if (!drag) return;
+    const at = pointAt(event);
+    let { x, y, w, h } = drag.box;
+    if (drag.mode === 'move') {
+      x = Math.min(1 - w, Math.max(0, x + at.x - drag.start.x));
+      y = Math.min(1 - h, Math.max(0, y + at.y - drag.start.y));
+    } else if (drag.mode === 'resize') {
+      w = Math.max(0.05, Math.min(1 - x, at.x - x));
+      h = Math.max(0.03, Math.min(1 - y, at.y - y));
+    } else {
+      if (Math.hypot(at.x - drag.start.x, at.y - drag.start.y) < 0.02) return; // a tap does not replace the box
+      w = Math.max(0.05, Math.abs(at.x - drag.start.x));
+      h = Math.max(0.03, Math.abs(at.y - drag.start.y));
+      x = Math.min(Math.min(at.x, drag.start.x), 1 - w);
+      y = Math.min(Math.min(at.y, drag.start.y), 1 - h);
+    }
+    item.box = { x: round(x), y: round(y), w: round(w), h: round(h) };
+    layout();
+  });
+  for (const name of ['pointerup', 'pointercancel']) stage.addEventListener(name, () => { drag = null; });
+
+  const pressedIn = (group, button) => { for (const other of group.children) other.setAttribute('aria-pressed', String(other === button)); };
+  const choice = (options, current, pick) => {
+    const group = el('div', { class: 'seg', role: 'group' });
+    for (const [value, label] of options) {
+      group.append(el('button', { type: 'button', 'aria-pressed': String(current === value),
+        onclick: event => { pick(value); pressedIn(group, event.currentTarget); layout(); } }, label));
+    }
+    return group;
+  };
+  const toggle = (label, key) => el('label', { class: 'switch' },
+    el('input', { type: 'checkbox', checked: item[key] === true, onchange: event => { item[key] = event.target.checked; layout(); } }),
+    el('span', { class: 'track' }), el('span', {}, label));
+  saveButton.addEventListener('click', () => {
+    const saved = { ...clone(item), name: item.name.trim() };
+    const use = app.settings.templates[type].use;
+    act(async () => {
+      await updateSettings(settings => {
+        const list = settings.templates[type].items;
+        const index = list.findIndex(entry => entry.id === saved.id);
+        if (index >= 0) list[index] = saved;
+        else list.push(saved);
+      }, `Change the ${info.name} template ${saved.name} (dashboard)`);
+      app.templateEditor = null;
+    }, use === 'system' ? `Saved. To start using it, choose “My templates” or “Mix” for ${info.plural}.` : 'Saved. New posts use it from now on.');
+  });
+  const reelNote = type !== 'reel' ? null : el('p', { class: 'hint' }, video
+    ? 'The video plays under the texts and starts again if it is shorter than the music. Each text fades in and out in this box; the last one is your website. (The transitions on the Content page are for picture templates.)'
+    : 'Each text of the Reel appears in this box in turn, with the transition you chose on the Content page. The last screen shows your website.');
+  return el('div', { class: 'card editor', id: 'template-editor' },
+    el('h3', {}, 'Text box for ' + (editor.original.name || 'this template')),
+    el('p', { class: 'hint' }, 'Drag on the picture to draw the box where the text goes. Drag the box to move it, or its round corner to resize it.'),
+    el('div', { class: 'teditor' },
+      el('div', {}, stage, boxInfo,
+        el('div', { style: 'margin-top:8px' }, choice([['short', 'Short text'], ['long', 'Long text'], ...(type === 'reel' ? [['website', 'Last screen']] : [])],
+          editor.sample, value => { editor.sample = value; }))),
+      el('div', { class: 'stack' },
+        el('label', { class: 'field' }, el('span', {}, 'Name'),
+          el('input', { type: 'text', value: item.name, maxlength: 60, oninput: event => { item.name = event.target.value; layout(); } })),
+        el('div', { class: 'row', style: 'align-items:flex-end;flex-wrap:nowrap' },
+          el('label', { class: 'field', style: 'flex:none' }, el('span', {}, 'Colour'),
+            el('input', { type: 'color', value: String(item.color).toLowerCase(), oninput: event => { item.color = event.target.value.toUpperCase(); layout(); } })),
+          el('label', { class: 'field', style: 'flex:1' }, el('span', {}, 'Font'),
+            el('select', { onchange: event => { item.font = event.target.value; layout(); } },
+              templateFonts.map(([id, label]) => el('option', { value: id, selected: item.font === id }, label))))),
+        el('label', { class: 'field' }, el('span', {}, 'Biggest text size'),
+          el('select', { onchange: event => { item.size = event.target.value; layout(); } },
+            Object.entries(templateSizes).map(([id, [label, px]]) => el('option', { value: id, selected: item.size === id }, `${label} (up to ${px} px)`)))),
+        el('div', { class: 'field' }, el('span', {}, 'Line up the text'),
+          choice([['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], item.align, value => { item.align = value; })),
+        el('div', { class: 'row', style: 'gap:18px' }, toggle('Bold', 'bold'), toggle('Shadow', 'shadow')),
+        el('p', { class: 'hint' }, 'The preview is close to the real thing. Make test posts on the Content page to see exactly how posts look.'),
+        reelNote)),
+    el('div', { class: 'row', style: 'margin-top:14px' }, saveButton,
+      el('button', { class: 'btn ghost', onclick: () => { app.templateEditor = null; render(); } }, 'Cancel')),
+  );
+}
+function renderTemplateUpload(type, info) {
+  const extensions = info.video ? ['jpg', 'jpeg', 'png', 'mp4'] : ['jpg', 'jpeg', 'png'];
+  const fileInput = el('input', { type: 'file', accept: extensions.map(extension => '.' + extension).join(',') });
+  const nameInput = el('input', { type: 'text', placeholder: 'Template name', maxlength: 60 });
+  const note = el('p', { class: 'small muted' }, `JPG or PNG${info.video ? ', or an MP4 video up to 25 MB' : ''}. Best at ${info.size} pixels: other sizes are cropped to fill, from the centre.`);
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files[0];
+    if (file && !nameInput.value) nameInput.value = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 60);
+  });
+  const button = el('button', { class: 'btn', disabled: app.busy, onclick: () => {
+    const file = fileInput.files[0];
+    const name = nameInput.value.trim();
+    const extension = file?.name.split('.').pop().toLowerCase();
+    if (!file) return toast('Choose a file first.', 'bad');
+    if (!name) return toast('Give the template a name.', 'bad');
+    if (!extensions.includes(extension)) return toast(info.video ? 'Use a JPG or PNG picture, or an MP4 video.' : 'Use a JPG or PNG picture.', 'bad');
+    const limit = extension === 'mp4' ? config.maxVideoBytes : config.maxPictureBytes;
+    if (file.size > limit) return toast(`This file is ${(file.size / 1048576).toFixed(1)} MB. The limit is ${limit / 1048576} MB.`, 'bad');
+    const id = 't' + Date.now().toString(36);
+    const path = `templates/${type}-${id}.${extension === 'jpeg' ? 'jpg' : extension}`;
+    const item = {
+      id, name, file: path, enabled: true,
+      box: type === 'post' ? { x: 0.1, y: 0.32, w: 0.8, h: 0.36 } : { x: 0.1, y: 0.36, w: 0.8, h: 0.28 },
+      color: '#FFFFFF', font: 'Georgia', bold: true, align: 'center', size: 'large', shadow: true,
+    };
+    act(async () => {
+      note.replaceChildren(el('span', { class: 'spinner' }), ` Uploading ${(file.size / 1048576).toFixed(1)} MB… keep this page open.`);
+      const content = await fileToBase64(file);
+      await api(contentPath(path), { method: 'PUT', body: { message: `Add ${info.name} template ${name} (dashboard)`, content, branch: config.branch } });
+      app.fileUrls.set(path, Promise.resolve(URL.createObjectURL(file))); // show it now, without downloading it again
+      await updateSettings(settings => { settings.templates[type].items.push(item); }, `Add ${info.name} template ${name} (dashboard)`);
+      app.templateEditor = { type, original: clone(item), item: clone(item), sample: 'short' };
+    }, 'Uploaded. Now draw the box where the text goes, choose the look, and press Save.');
+  } }, 'Upload template');
+  return el('div', { style: 'margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)' },
+    el('p', { style: 'font-weight:600' }, 'Add a ' + info.name + ' template'),
+    el('div', { class: 'grid2', style: 'margin-top:8px' },
+      el('label', { class: 'field' }, el('span', {}, 'Picture' + (info.video ? ' or video' : '')), fileInput),
+      el('label', { class: 'field' }, el('span', {}, 'Name'), nameInput)),
+    el('div', { class: 'row', style: 'margin-top:10px' }, button, note),
+  );
+}
+function setTemplateUse(type, use, label) {
+  const info = templateTypes[type];
+  if (app.settings.templates[type].use === use) return;
+  act(() => updateSettings(settings => { settings.templates[type].use = use; }, `${info.plural}: ${label} (dashboard)`),
+    `${info.plural} now use: ${label}. This applies to the posts made from now on.`);
+}
+function setTemplateEnabled(type, item, enabled) {
+  act(() => updateSettings(settings => {
+    const target = settings.templates[type].items.find(entry => entry.id === item.id);
+    if (target) target.enabled = enabled;
+  }, `${enabled ? 'Use' : 'Stop using'} the ${templateTypes[type].name} template ${item.name} (dashboard)`), enabled ? item.name + ' is switched on.' : item.name + ' is switched off.');
+}
+function deleteTemplate(type, item) {
+  if (!confirm(`Delete the template "${item.name}"?`)) return;
+  act(async () => {
+    if (app.templateEditor?.item.id === item.id) app.templateEditor = null;
+    await updateSettings(settings => { settings.templates[type].items = settings.templates[type].items.filter(entry => entry.id !== item.id); },
+      `Delete the ${templateTypes[type].name} template ${item.name} (dashboard)`);
+    const meta = await fileMeta(item.file);
+    if (meta?.sha) await api(contentPath(item.file), { method: 'DELETE', body: { message: `Delete template file ${item.file} (dashboard)`, sha: meta.sha, branch: config.branch } });
+  }, 'Template deleted.');
 }
 
 // ---------- Music ----------
@@ -1519,7 +1840,7 @@ window.addEventListener('beforeunload', event => {
 });
 document.getElementById('viewer').addEventListener('click', event => { if (event.target.id === 'viewer') event.target.close(); });
 const startTab = location.hash.slice(1);
-if (['overview', 'schedule', 'content', 'music'].includes(startTab)) app.tab = startTab;
+if (['overview', 'schedule', 'content', 'templates', 'music'].includes(startTab)) app.tab = startTab;
 app.session = loadSession();
 render();
 if (app.session) {
