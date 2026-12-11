@@ -100,9 +100,15 @@ details.more pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; paddin
 .runs li:first-child { border-top: 0; }
 .runs li a { margin-left: auto; font-size: 13px; }
 .banner { margin-top: 14px; padding: 10px 14px; border-radius: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.field { display: grid; gap: 4px; }
+.field { display: grid; gap: 4px; align-content: start; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
-input[type=text], input[type=password], input[type=time], input[type=number], select { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; min-height: 40px; width: 100%; }
+input[type=text], input[type=password], input[type=time], input[type=number], select, textarea { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; min-height: 40px; width: 100%; }
+textarea { font: inherit; color: inherit; resize: vertical; line-height: 1.45; }
+.hint { font-size: 13px; color: var(--muted); }
+.caption-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; padding: 10px 12px; background: var(--soft); border-radius: 10px; border: 1px dashed var(--line); }
+.caption-preview i { color: var(--muted); }
+.tag { display: inline-block; font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--brand-soft); color: var(--brand); margin: 4px 4px 0 0; }
+.sample-captions pre, details.more pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 4px 0 0; padding: 8px 10px; background: var(--soft); border-radius: 8px; }
 input:focus-visible, select:focus-visible, button:focus-visible, .switch input:focus-visible + span { outline: 2.5px solid var(--brand); outline-offset: 2px; }
 .slot { display: grid; grid-template-columns: 54px 120px 1fr; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .slot:first-of-type { border-top: 0; }
@@ -175,6 +181,13 @@ const platformInfo = {
 };
 const platformKeys = Object.keys(platformInfo);
 const kindNames = { video: 'Reel', image: 'Post', story: 'Story' };
+const maxHashtags = 5; // Instagram allows 5 hashtags on a post.
+const defaultBrief = 'Warm English posts for Letyetbe about genuine compliments, kindness and appreciation.';
+const transitionNames = [
+  ['fade', 'Fade'], ['fadeblack', 'Fade through black'], ['dissolve', 'Dissolve'], ['slideleft', 'Slide left'],
+  ['slideup', 'Slide up'], ['smoothleft', 'Smooth slide'], ['wipeleft', 'Wipe'], ['circleopen', 'Circle open'],
+  ['zoomin', 'Zoom in'], ['radial', 'Clock wipe'], ['random', 'Random: a different one each time'], ['none', 'None: cut straight to the next text'],
+];
 const kindSwitch = { video: 'reel', image: 'post', story: 'story' };
 const formatNames = {
   instagram: { video: 'Reel', image: 'Post', story: 'Story' },
@@ -321,8 +334,8 @@ async function blobUrl(response, path) {
   const data = await response.blob();
   return URL.createObjectURL(type ? new Blob([data], { type }) : data);
 }
-async function readJsonFile(path) {
-  const response = await readRaw(path);
+async function readJsonFile(path, ref = config.branch) {
+  const response = await readRaw(path, ref);
   return response ? JSON.parse(await response.text()) : null;
 }
 async function fileMeta(path) {
@@ -395,6 +408,21 @@ function normalizeSettings(raw) {
   s.youtube = { privacy: s.youtube?.privacy ?? 'public', categoryId: s.youtube?.categoryId ?? '22' };
   s.songs = Array.isArray(s.songs) ? s.songs : [];
   s.cuts = Array.isArray(s.cuts) ? s.cuts : [];
+  // Captions and Reel video (the Content page). The same defaults as autopost/run.mjs.
+  const hashtags = Array.isArray(s.content?.hashtags) ? s.content.hashtags.map(String) : [];
+  s.content = {
+    instructions: typeof s.content?.instructions === 'string' ? s.content.instructions : '',
+    fixedText: s.content ? String(s.content.fixedText ?? '') : String(s.website ?? ''),
+    hashtags,
+    trendHashtags: Number.isInteger(s.content?.trendHashtags) ? s.content.trendHashtags : Math.max(0, Math.min(3, maxHashtags - hashtags.length)),
+  };
+  const number = (value, fallback) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  s.reel = {
+    transition: transitionNames.some(([id]) => id === s.reel?.transition) ? s.reel.transition : 'fade',
+    transitionSeconds: number(s.reel?.transitionSeconds, 0.7),
+    secondsPerText: number(s.reel?.secondsPerText, 4),
+    zoom: s.reel?.zoom === true,
+  };
   return s;
 }
 function scheduleOf(settings) {
@@ -487,7 +515,7 @@ function collectIssues() {
       if (state.tone === 'bad') add('bad', `${platformInfo[key].name} ${formatNames[key][post.kind] ?? ''} · ${when(post.scheduledAt)} · ${state.text}`);
     }
   }
-  const lastPostRun = app.runs.find(run => run.path?.includes(config.postsWorkflow) && run.status === 'completed');
+  const lastPostRun = app.runs.find(run => run.path?.includes(config.postsWorkflow) && run.status === 'completed' && !isTestRun(run));
   if (lastPostRun?.conclusion === 'failure') {
     const problems = app.lastRun?.runUrl === lastPostRun.html_url ? app.lastRun.problems ?? [] : [];
     if (problems.length) for (const problem of problems) add('bad', problem, lastPostRun.html_url);
@@ -508,15 +536,17 @@ async function loadAll({ quiet = false } = {}) {
   app.loading = true;
   if (!quiet) render();
   try {
-    const [settingsFile, history, lastRun, status, runs] = await Promise.all([
+    const [settingsFile, history, lastRun, status, runs, samples] = await Promise.all([
       readSettingsFile(), readJsonFile('state/history.json'), readJsonFile('state/last-run.json'),
       readJsonFile('state/status.json'), listRuns().catch(() => []),
+      readJsonFile('samples/samples.json', config.previewBranch).catch(() => null),
     ]);
     app.settings = settingsFile.settings;
     app.history = history;
     app.lastRun = lastRun;
     app.status = status;
     app.runs = runs;
+    app.samples = samples;
     app.error = '';
     app.loadedAt = Date.now();
     if (runs.some(isActive)) watchRuns();
@@ -528,9 +558,15 @@ async function loadAll({ quiet = false } = {}) {
   if (!app.session) return;
   // Keep what you are typing or listening to: only redraw those pages when asked.
   if (!quiet || app.tab === 'overview') render();
-  else renderHeader();
+  else {
+    renderHeader();
+    refreshSamplesCard();
+  }
 }
 const isActive = run => ['queued', 'in_progress', 'waiting', 'requested', 'pending'].includes(run.status);
+// Runs are named by daily-posts.yml: "Daily posts", "Remake posts", "Test posts" or "Test run".
+const runTitle = run => run.display_title || run.name;
+const isTestRun = run => ['Test posts', 'Test run'].includes(run.display_title);
 // After a button press, follow GitHub's run until it finishes, then reload.
 function watchRuns() {
   app.watchUntil = Date.now() + 20 * 60_000;
@@ -545,6 +581,7 @@ function watchRuns() {
       if (Date.now() < app.watchUntil) {
         app.watchTimer = setTimeout(tick, 10_000);
         if (app.tab === 'overview') renderActivityOnly();
+        else refreshSamplesCard();
         return;
       }
     }
@@ -664,7 +701,7 @@ function render() {
   const body = !app.settings
     ? el('div', { class: 'card center muted' }, app.error ? el('p', { class: 'errors' }, app.error) : el('p', {}, el('span', { class: 'spinner' }), ' Loading…'),
       app.error ? el('button', { class: 'btn', style: 'margin-top:10px', onclick: () => loadAll() }, 'Try again') : null)
-    : app.tab === 'schedule' ? renderSchedule() : app.tab === 'music' ? renderMusic() : renderOverview();
+    : app.tab === 'schedule' ? renderSchedule() : app.tab === 'content' ? renderContent() : app.tab === 'music' ? renderMusic() : renderOverview();
   root.replaceChildren(renderHeaderNode(), el('main', { class: 'wrap' }, app.error && app.settings ? el('div', { class: 'banner tone-bad' }, app.error) : null, body));
 }
 function renderHeader() {
@@ -672,7 +709,7 @@ function renderHeader() {
 }
 function renderHeaderNode() {
   const paused = app.settings?.paused;
-  const tabs = [['overview', 'Overview'], ['schedule', 'Schedule'], ['music', 'Music']];
+  const tabs = [['overview', 'Overview'], ['schedule', 'Schedule'], ['content', 'Content'], ['music', 'Music']];
   return el('header', { class: 'top' },
     el('div', { class: 'topbar' },
       el('div', { class: 'logo' }, el('i', {}, '♥'), 'Letyetbe'),
@@ -686,10 +723,17 @@ function renderHeaderNode() {
     }, label))),
   );
 }
+// True when the Schedule or Content page has changes that are not saved yet.
+function unsavedChanges() {
+  if (!app.settings) return false;
+  if (app.tab === 'schedule' && app.draft) return JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings));
+  if (app.tab === 'content' && app.contentDraft) return JSON.stringify(app.contentDraft) !== JSON.stringify(contentOf(app.settings));
+  return false;
+}
 function switchTab(id) {
-  if (app.tab === 'schedule' && id !== 'schedule' && app.draft && JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings)) &&
-      !confirm('You have unsaved changes on the Schedule page. Leave without saving?')) return;
+  if (id !== app.tab && unsavedChanges() && !confirm('You have unsaved changes on this page. Leave without saving?')) return;
   if (id !== 'schedule') app.draft = null;
+  if (id !== 'content') app.contentDraft = null;
   if (id !== 'music') closeEditor();
   app.tab = id;
   history.replaceState(null, '', '#' + id);
@@ -739,7 +783,7 @@ function renderOverview() {
 
   const working = active.length ? el('div', { class: 'banner tone-wait', id: 'activity-banner' },
     el('span', { class: 'spinner' }),
-    el('span', {}, 'GitHub is working: ' + active.map(run => `${run.name} (${run.status === 'queued' ? 'waiting to start' : 'started ' + ago(run.run_started_at ?? run.created_at)})`).join(', ')),
+    el('span', {}, 'GitHub is working: ' + active.map(run => `${runTitle(run)} (${run.status === 'queued' ? 'waiting to start' : 'started ' + ago(run.run_started_at ?? run.created_at)})`).join(', ')),
     el('a', { href: active[0].html_url, target: '_blank', rel: 'noopener' }, 'Watch'),
   ) : el('div', { id: 'activity-banner' });
 
@@ -818,8 +862,7 @@ function renderActivityOnly() {
   banner.replaceWith(fresh.querySelector('#activity-banner'));
   runsCard.replaceWith(fresh.querySelector('#runs-card'));
 }
-function renderPost(post) {
-  const targets = postTargets(post);
+function postThumb(post) {
   const thumb = el('button', { class: 'thumb', 'aria-label': (post.video ? 'Play ' : 'Show the picture of ') + post.title, onclick: () => showPreview(post) },
     post.kind === 'video' ? '▶' : post.kind === 'story' ? '◷' : '▣');
   if (post.preview) {
@@ -827,6 +870,11 @@ function renderPost(post) {
       if (url) thumb.replaceChildren(el('img', { src: url, alt: '' }), post.video ? el('span', { class: 'play', 'aria-hidden': 'true' }, '▶') : null);
     });
   }
+  return thumb;
+}
+function renderPost(post) {
+  const targets = postTargets(post);
+  const thumb = postThumb(post);
   const music = post.musicId ? app.settings.cuts.find(cut => cut.id === post.musicId) : null;
   return el('article', { class: 'post' },
     thumb,
@@ -848,12 +896,12 @@ function renderPost(post) {
     ),
   );
 }
-// A post names its picture (and a Reel its video) on the previews branch.
+// A post names its picture (and a Reel its video) on the previews branch; test posts sit in its samples folder.
 // Posts made before that named a picture in state/previews on the main branch.
 async function loadPreview(name, retry = false) {
   if (retry && app.previews.has(name) && await app.previews.get(name) === null) app.previews.delete(name);
   if (!app.previews.has(name)) {
-    const ref = name.includes('/') ? config.branch : config.previewBranch;
+    const ref = name.startsWith('state/') ? config.branch : config.previewBranch;
     app.previews.set(name, readRaw(name, ref).then(response => response ? blobUrl(response, name) : null).catch(() => null));
   }
   return app.previews.get(name);
@@ -900,7 +948,7 @@ function renderRuns() {
       const [tone, text] = label(run);
       return el('li', {},
         el('span', { class: 'chip tone-' + tone }, icons[tone], ' ', text),
-        el('span', {}, run.name),
+        el('span', {}, runTitle(run)),
         el('span', { class: 'small muted' }, (run.event === 'schedule' ? 'automatic · ' : run.event === 'workflow_dispatch' ? 'from the dashboard · ' : '') + ago(run.created_at)),
         el('a', { href: run.html_url, target: '_blank', rel: 'noopener' }, 'Details'));
     })) : el('p', { class: 'empty' }, 'No runs yet.'),
@@ -1010,6 +1058,213 @@ function renderSchedule() {
   );
   queueMicrotask(refresh);
   return el('div', {}, slots, platforms, extra, bar);
+}
+
+// ---------- Content ----------
+function contentOf(settings) {
+  return clone({ content: settings.content, reel: settings.reel });
+}
+function parseHashtags(text) {
+  const tags = [];
+  const bad = [];
+  for (const part of String(text).split(/[\s,]+/).filter(Boolean)) {
+    const name = part.startsWith('#') ? part : '#' + part;
+    if (!/^#[\p{L}\p{N}_]{1,50}$/u.test(name)) bad.push(part);
+    else if (!tags.some(tag => tag.toLowerCase() === name.toLowerCase())) tags.push(name);
+  }
+  return { tags, bad };
+}
+// The same timing as reelPlan in generator/sample-day.mjs, to explain the Reel settings.
+function reelPlan(videoSeconds, extraLines, reel) {
+  const fps = 30;
+  const total = Math.max(3, Math.round(videoSeconds * fps));
+  const wanted = Math.max(1, Math.round(reel.secondsPerText * fps));
+  let used = Math.min(2 + extraLines, Math.floor(total / wanted) - 1);
+  let screen = wanted;
+  if (used < 2) {
+    used = 2;
+    screen = Math.floor(total / 3);
+  }
+  const longestLast = Math.max(2 * screen, 5 * fps);
+  if (total - used * screen > longestLast) screen = Math.floor((total - longestLast) / used);
+  return { texts: used, each: screen / fps, last: (total - used * screen) / fps };
+}
+function renderContent() {
+  const draft = app.contentDraft ??= contentOf(app.settings);
+  const saved = JSON.stringify(contentOf(app.settings));
+  const dirty = () => JSON.stringify(draft) !== saved;
+  let badTags = [];
+  const errorsNode = el('div', { class: 'errors' });
+  const saveButton = el('button', { class: 'btn primary' }, 'Save');
+  const remake = el('input', { type: 'checkbox', checked: true });
+  const previewNode = el('pre', { class: 'caption-preview' });
+  const tagsNode = el('div', {});
+  const threadsNote = el('p', { class: 'hint', style: 'margin-top:6px' });
+  const timingNode = el('ul', { class: 'runs' });
+  const trendSelect = el('select', { onchange: event => { draft.content.trendHashtags = Number(event.target.value); refresh(); } });
+  const transitionLabel = el('b', { style: 'min-width:44px' });
+  const speedLabel = el('b', { style: 'min-width:44px' });
+  const transitionLength = el('input', {
+    type: 'range', min: 0.2, max: 1.5, step: 0.1, value: draft.reel.transitionSeconds, 'aria-label': 'Transition length', style: 'flex:1',
+    oninput: event => { draft.reel.transitionSeconds = Math.round(Number(event.target.value) * 10) / 10; refresh(); },
+  });
+  const speed = el('input', {
+    type: 'range', min: 2, max: 10, step: 0.5, value: draft.reel.secondsPerText, 'aria-label': 'Seconds each text stays', style: 'flex:1',
+    oninput: event => { draft.reel.secondsPerText = Number(event.target.value); refresh(); },
+  });
+
+  const refresh = () => {
+    const errors = [];
+    if (badTags.length) errors.push('Not hashtags: ' + badTags.join(', ') + '. A hashtag has only letters, numbers or _, with no spaces.');
+    if (draft.content.hashtags.length > maxHashtags) errors.push(`Use at most ${maxHashtags} hashtags: Instagram allows ${maxHashtags} on a post.`);
+    errorsNode.replaceChildren(...errors.map(text => el('p', {}, '• ' + text)));
+    saveButton.disabled = app.busy || !dirty() || errors.length > 0;
+    const room = Math.max(0, maxHashtags - draft.content.hashtags.length);
+    draft.content.trendHashtags = Math.min(draft.content.trendHashtags, room);
+    trendSelect.replaceChildren(...Array.from({ length: room + 1 }, (_, count) =>
+      el('option', { value: String(count), selected: count === draft.content.trendHashtags }, count === 0 ? 'None' : String(count))));
+    tagsNode.replaceChildren(...draft.content.hashtags.map(tag => el('span', { class: 'tag' }, tag)));
+    const fixed = draft.content.fixedText.trim();
+    const trend = Array.from({ length: draft.content.trendHashtags }, (_, index) => '#trend' + (index + 1));
+    previewNode.replaceChildren(
+      el('i', {}, 'The text Groq writes for this post…'),
+      fixed ? '\n\n' + fixed : '',
+      draft.content.hashtags.length || trend.length ? '\n\n' + draft.content.hashtags.join(' ') : '',
+      trend.length ? el('i', {}, (draft.content.hashtags.length ? ' ' : '') + trend.join(' ')) : '');
+    const first = draft.content.hashtags[0] ?? (trend.length ? 'the first trend hashtag' : null);
+    threadsNote.textContent = 'Threads counts only one tag per post, so Threads gets ' + (first ? first : 'no hashtag') + '. ' +
+      (fixed.length > 350 ? 'Threads posts can have 500 characters at most: when one would be longer, its hashtag and then the fixed text are left out there.' : '');
+    transitionLabel.textContent = draft.reel.transitionSeconds.toFixed(1) + ' s';
+    transitionLength.disabled = draft.reel.transition === 'none';
+    speedLabel.textContent = draft.reel.secondsPerText + ' s';
+    const cuts = app.settings.cuts.filter(cut => cut.enabled && cut.end != null && app.settings.songs.some(song => song.id === cut.song));
+    const lengths = cuts.length ? cuts.map(cut => [cut.name, Math.min(cut.end - cut.start, 120)]) : [['No music cut is on', 15]];
+    timingNode.replaceChildren(...lengths.map(([name, seconds]) => {
+      const plan = reelPlan(seconds, 8, draft.reel);
+      return el('li', {}, el('b', { style: 'min-width:90px' }, name), el('span', { class: 'small muted' }, Math.round(seconds) + ' s'),
+        el('span', { class: 'small' }, `${plan.texts} texts, about ${plan.each.toFixed(1)} s each, then your logo for ${plan.last.toFixed(1)} s`));
+    }));
+  };
+
+  const instructions = el('textarea', {
+    rows: 5, maxlength: 2000, placeholder: defaultBrief, value: draft.content.instructions,
+    oninput: event => { draft.content.instructions = event.target.value; refresh(); },
+  });
+  const fixedText = el('textarea', {
+    rows: 3, maxlength: 1000, placeholder: 'For example: Send a compliment today 💜 letyetbe.com', value: draft.content.fixedText,
+    oninput: event => { draft.content.fixedText = event.target.value; refresh(); },
+  });
+  const tagsInput = el('input', {
+    type: 'text', value: draft.content.hashtags.join(' '), placeholder: '#Letyetbe #Kindness', autocomplete: 'off', spellcheck: 'false',
+    oninput: event => { const parsed = parseHashtags(event.target.value); draft.content.hashtags = parsed.tags; badTags = parsed.bad; refresh(); },
+  });
+  const captions = el('section', { class: 'card' },
+    el('h2', {}, 'Captions'),
+    el('p', { class: 'hint' }, 'Every caption and YouTube description is built the same way: the text Groq writes, then your fixed text, then the hashtags.'),
+    el('label', { class: 'field', style: 'margin-top:12px' }, el('span', {}, 'Instructions for Groq'), instructions),
+    el('p', { class: 'hint', style: 'margin-top:4px' }, 'What to write about: your brand, the topic, the tone, the language and anything to avoid. ' +
+      'Groq always keeps the length and format rules. Left empty, it uses: “' + defaultBrief + '”'),
+    el('label', { class: 'field', style: 'margin-top:12px' }, el('span', {}, 'Fixed text below every caption'), fixedText),
+    el('p', { class: 'hint', style: 'margin-top:4px' }, 'Your website or a call to action. Leave it empty for none.'),
+    el('div', { class: 'grid2', style: 'margin-top:12px' },
+      el('div', { class: 'field' }, el('span', {}, 'Your hashtags (always added)'), tagsInput, tagsNode),
+      el('label', { class: 'field' }, el('span', {}, 'Trend hashtags Groq adds'), trendSelect)),
+    el('p', { class: 'hint', style: 'margin-top:6px' }, `Instagram allows ${maxHashtags} hashtags on a post, so yours and the trend ones together are at most ${maxHashtags}. ` +
+      'Groq picks the trend ones from current trends and the season, only when they fit the post.'),
+    threadsNote,
+    el('p', { style: 'margin-top:12px;font-weight:600' }, 'How a caption looks'),
+    previewNode,
+  );
+
+  const reelCard = el('section', { class: 'card' },
+    el('h2', {}, 'Reel video'),
+    el('p', { class: 'hint' }, 'A Reel shows one text at a time: the opening line, up to 8 extra lines from Groq, the two main lines, then your logo and website until the music ends.'),
+    el('div', { class: 'grid2', style: 'margin-top:12px' },
+      el('label', { class: 'field' }, el('span', {}, 'Change between texts'),
+        el('select', { onchange: event => { draft.reel.transition = event.target.value; refresh(); } },
+          transitionNames.map(([value, label]) => el('option', { value, selected: draft.reel.transition === value }, label)))),
+      el('div', { class: 'field' }, el('span', {}, 'Length of each change'), el('div', { class: 'row', style: 'flex-wrap:nowrap' }, transitionLength, transitionLabel))),
+    el('div', { class: 'grid2', style: 'margin-top:12px' },
+      el('div', { class: 'field' }, el('span', {}, 'Text speed: seconds each text stays'), el('div', { class: 'row', style: 'flex-wrap:nowrap' }, speed, speedLabel)),
+      el('div', { class: 'field' }, el('span', {}, 'Background'),
+        el('label', { class: 'switch' },
+          el('input', { type: 'checkbox', checked: draft.reel.zoom, onchange: event => { draft.reel.zoom = event.target.checked; refresh(); } }),
+          el('span', { class: 'track' }), el('span', {}, 'Gentle zoom')))),
+    el('p', { style: 'margin-top:12px;font-weight:600' }, 'With your music cuts'),
+    timingNode,
+    el('p', { class: 'hint', style: 'margin-top:6px' }, 'When there is not enough text to fill the music, each text stays a little longer, so your logo never sits alone for long. ' +
+      'Built-in ideas, used when Groq is not available, have only the 2 main texts.'),
+  );
+
+  saveButton.addEventListener('click', () => {
+    const remakeNow = remake.checked && !app.settings.paused && allPosts().some(post => Date.parse(post.scheduledAt) > Date.now());
+    act(async () => {
+      const change = clone(draft);
+      await updateSettings(settings => { settings.content = change.content; settings.reel = change.reel; }, 'Change the captions and Reel video settings (dashboard)');
+      if (remakeNow) await dispatch(config.postsWorkflow, { mode: 'apply' });
+      app.contentDraft = null;
+    }, remakeNow ? 'Saved. The waiting posts are being remade with these settings. This takes about 3–6 minutes.'
+      : 'Saved. New posts use these settings. Press Make test posts to see them.');
+  });
+  const bar = el('div', { class: 'savebar' },
+    saveButton,
+    el('button', { class: 'btn', onclick: () => { app.contentDraft = null; render(); } }, 'Undo changes'),
+    el('label', { class: 'row small' }, remake, 'Also remake the posts already waiting in Buffer'),
+    errorsNode,
+  );
+  queueMicrotask(refresh);
+  return el('div', {}, captions, reelCard, renderSamplesCard(), bar);
+}
+
+// ---------- Test posts ----------
+function makeTestPosts() {
+  if (unsavedChanges() && !confirm('Your changes on this page are not saved yet, so the test posts would use the saved settings. Make them anyway?')) return;
+  act(() => dispatch(config.postsWorkflow, { mode: 'sample' }), 'Making test posts. They appear here in about 2–4 minutes.');
+}
+function refreshSamplesCard() {
+  const card = document.getElementById('samples-card');
+  if (card && app.settings) card.replaceWith(renderSamplesCard());
+}
+function renderSamplesCard() {
+  const samples = app.samples;
+  const runs = app.runs.filter(run => run.display_title === 'Test posts');
+  const running = runs.find(isActive);
+  const lastDone = runs.find(run => run.status === 'completed');
+  const failed = lastDone?.conclusion === 'failure' && (!samples || Date.parse(lastDone.created_at) > Date.parse(samples.madeAt));
+  return el('section', { class: 'card', id: 'samples-card' },
+    el('div', { class: 'row spread' }, el('h2', {}, 'Test posts'),
+      el('button', { class: 'btn', disabled: app.busy || !!running, onclick: makeTestPosts }, running ? 'Making…' : 'Make test posts')),
+    el('p', { class: 'hint' }, 'Makes 1 Reel, 1 Post and 1 Story with your saved settings, so you can check them here first. Nothing is posted. Takes about 2–4 minutes.'),
+    running ? el('div', { class: 'banner tone-wait' }, el('span', { class: 'spinner' }),
+      el('span', {}, 'Making test posts: ' + (running.status === 'queued' ? 'waiting to start' : 'started ' + ago(running.run_started_at ?? running.created_at))),
+      el('a', { href: running.html_url, target: '_blank', rel: 'noopener' }, 'Watch')) : null,
+    failed ? el('div', { class: 'banner tone-bad' }, el('span', {}, 'The last test run failed.'),
+      el('a', { href: lastDone.html_url, target: '_blank', rel: 'noopener' }, 'Details')) : null,
+    samples ? [
+      el('p', { class: 'small muted', style: 'margin-top:10px' }, 'Made ' + ago(samples.madeAt) + '. Tap a picture to see it, or ▶ to play the Reel.'),
+      (samples.problems ?? []).map(text => el('div', { class: 'banner tone-bad' }, text)),
+      (samples.warnings ?? []).map(text => el('div', { class: 'banner tone-warn' }, text)),
+      samples.posts?.length ? el('div', { class: 'posts', style: 'margin-top:10px' }, samples.posts.map(renderSample)) : null,
+    ] : el('p', { class: 'empty', style: 'margin-top:10px' }, 'No test posts yet.'),
+  );
+}
+function renderSample(post) {
+  const music = post.musicId ? app.settings.cuts.find(cut => cut.id === post.musicId) : null;
+  return el('article', { class: 'post' },
+    postThumb(post),
+    el('div', { class: 'body' },
+      el('div', { class: 'when' }, el('span', { class: 'kind' }, kindNames[post.kind] ?? post.kind),
+        post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null,
+        el('span', {}, post.contentSource === 'groq' ? 'written by Groq' : 'built-in idea'),
+        post.trend?.title ? el('span', {}, 'trend: ' + post.trend.title) : null),
+      el('p', { class: 'title' }, post.title),
+      music ? el('p', { class: 'small muted' }, 'Music: ' + music.name) : null,
+      post.kind === 'story'
+        ? el('p', { class: 'hint' }, 'Stories are posted without a caption.')
+        : el('div', { class: 'sample-captions' }, Object.entries(post.captions ?? {}).map(([key, text]) =>
+          el('div', { style: 'margin-top:6px' }, el('b', { class: 'small' }, (platformInfo[key]?.name ?? key) + (key === 'youtube' ? ' description' : '')), el('pre', {}, text)))),
+    ),
+  );
 }
 
 // ---------- Music ----------
@@ -1256,11 +1511,11 @@ document.getElementById('viewer').addEventListener('close', event => {
   for (const media of event.target.querySelectorAll('video')) media.pause();
 });
 window.addEventListener('beforeunload', event => {
-  if (app.busy || app.tab === 'schedule' && app.draft && app.settings && JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings))) event.preventDefault();
+  if (app.busy || unsavedChanges()) event.preventDefault();
 });
 document.getElementById('viewer').addEventListener('click', event => { if (event.target.id === 'viewer') event.target.close(); });
 const startTab = location.hash.slice(1);
-if (['overview', 'schedule', 'music'].includes(startTab)) app.tab = startTab;
+if (['overview', 'schedule', 'content', 'music'].includes(startTab)) app.tab = startTab;
 app.session = loadSession();
 render();
 if (app.session) {
