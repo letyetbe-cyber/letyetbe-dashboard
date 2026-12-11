@@ -162,6 +162,15 @@ dialog .stage { min-height: 120px; }
 .tbox { position: absolute; border: 2px dashed rgba(255, 255, 255, .95); outline: 1px solid rgba(0, 0, 0, .55); cursor: move; display: flex; align-items: center; }
 .ttext { width: 100%; pointer-events: none; overflow: hidden; }
 .thandle { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--brand); border: 2px solid #fff; cursor: nwse-resize; }
+/* System design: the preview pictures and the colour themes. */
+.dpreview { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; align-items: flex-start; }
+.dpreview figure { margin: 0; }
+.dpreview canvas { display: block; border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, .25); background: #000; }
+.dpreview figcaption { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.theme-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.swatch { flex: none; width: 40px; height: 56px; border-radius: 8px; position: relative; display: grid; place-items: center; border: 1px solid var(--line); }
+.swatch b { font: 700 16px Georgia, serif; }
+.swatch i { position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; border-radius: 50%; }
 input[type=color] { width: 54px; height: 40px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -215,7 +224,28 @@ const templateFonts = [
   ['Segoe UI', 'Segoe UI (clean)', '"Segoe UI", system-ui, sans-serif', 1.33],
   ['Trebuchet MS', 'Trebuchet (friendly)', '"Trebuchet MS", "Segoe UI", sans-serif', 1.16],
   ['Impact', 'Impact (bold poster)', 'Impact, "Arial Black", sans-serif', 1.22],
+  ['Palatino Linotype', 'Palatino (elegant serif)', '"Palatino Linotype", Palatino, "Book Antiqua", serif', 1.349],
+  ['Verdana', 'Verdana (wide, easy to read)', 'Verdana, Geneva, sans-serif', 1.215],
 ];
+// How often your templates are used with Mix (the rest get the system design, taking turns).
+const mixShares = [['1of2', '1 in 2 posts'], ['1of3', '1 in 3 posts'], ['2of3', '2 in 3 posts']];
+// The system design (Templates page). The same defaults as generator/system-design.mjs.
+const designLayouts = [['card', 'Quote card'], ['bigtext', 'Big text'], ['both', 'Both, taking turns']];
+const defaultThemes = [
+  { name: 'Night', top: '#352360', bottom: '#100D18', text: '#FFFFFF', accent: '#D9CFEF' },
+  { name: 'Purple', top: '#A175F4', bottom: '#321966', text: '#FFFFFF', accent: '#DFD3F7' },
+  { name: 'Blue', top: '#6584EE', bottom: '#25235F', text: '#FFFFFF', accent: '#CFDAFA' },
+  { name: 'Plum', top: '#513487', bottom: '#21143C', text: '#FFF7F8', accent: '#F7BED3' },
+  { name: 'Blush', top: '#FCEDEB', bottom: '#EBDDFB', text: '#361D52', accent: '#714088' },
+];
+const designDefaults = {
+  themes: defaultThemes, layouts: { post: 'both', story: 'card' },
+  cardFont: 'Segoe UI', cardBold: true, bigFont: 'Georgia', bigBold: false, smallFont: 'Segoe UI',
+  box: { color: '#FFFFFF', opacity: 100, text: '#211A2A', quotes: true },
+  label: 'A kind word for me', brand: 'letyetbe', tagline: 'kind words, nearby', decorations: true,
+};
+const maxThemes = 8;
+const designLimits = { label: 30, brand: 24, tagline: 40 };
 const templateSizes = { large: ['Large', 120], medium: ['Medium', 84], small: ['Small', 60] };
 const isVideoFile = file => /\.mp4$/i.test(file);
 const fileSize = bytes => bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
@@ -236,7 +266,7 @@ const app = {
   session: null, settings: null, history: null, lastRun: null, status: null, runs: [],
   tab: 'overview', draft: null, loading: false, loadedAt: 0, error: '',
   previews: new Map(), songUrls: new Map(), editor: null, watchUntil: 0, watchTimer: null, refreshTimer: null,
-  templateEditor: null, fileUrls: new Map(), uploading: null,
+  templateEditor: null, fileUrls: new Map(), uploading: null, designDraft: null, designPreview: null,
 };
 
 // ---------- Small helpers ----------
@@ -460,9 +490,46 @@ function normalizeSettings(raw) {
   };
   s.templates = Object.fromEntries(Object.keys(templateTypes).map(type => {
     const value = s.templates?.[type];
-    return [type, { use: templateUses.some(([id]) => id === value?.use) ? value.use : 'system', items: Array.isArray(value?.items) ? value.items : [] }];
+    return [type, {
+      use: templateUses.some(([id]) => id === value?.use) ? value.use : 'system',
+      mix: mixShares.some(([id]) => id === value?.mix) ? value.mix : '1of2',
+      items: Array.isArray(value?.items) ? value.items : [],
+    }];
   }));
+  s.systemDesign = normalizeDesign(s.systemDesign);
   return s;
+}
+// The system design as generator/system-design.mjs reads it: what cannot be used gets the default.
+function normalizeDesign(raw) {
+  const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  const font = value => templateFonts.some(([id]) => id === value);
+  const text = (value, fallback, max) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : fallback;
+  const themes = (Array.isArray(raw?.themes) ? raw.themes : []).slice(0, maxThemes)
+    .filter(theme => ['top', 'bottom', 'text', 'accent'].every(key => hex(theme?.[key])))
+    .map((theme, index) => ({ name: text(theme.name, '', 30) || 'Theme ' + (index + 1), top: theme.top.toUpperCase(), bottom: theme.bottom.toUpperCase(),
+      text: theme.text.toUpperCase(), accent: theme.accent.toUpperCase() }));
+  const layout = type => designLayouts.some(([id]) => id === raw?.layouts?.[type]) ? raw.layouts[type] : designDefaults.layouts[type];
+  const box = raw?.box ?? {};
+  const opacity = Number(box.opacity);
+  const flag = (value, fallback) => typeof value === 'boolean' ? value : fallback;
+  return {
+    mode: raw?.mode === 'custom' ? 'custom' : 'auto',
+    themes: themes.length ? themes : clone(defaultThemes),
+    layouts: { post: layout('post'), story: layout('story') },
+    cardFont: font(raw?.cardFont) ? raw.cardFont : designDefaults.cardFont, cardBold: flag(raw?.cardBold, designDefaults.cardBold),
+    bigFont: font(raw?.bigFont) ? raw.bigFont : designDefaults.bigFont, bigBold: flag(raw?.bigBold, designDefaults.bigBold),
+    smallFont: font(raw?.smallFont) ? raw.smallFont : designDefaults.smallFont,
+    box: {
+      color: hex(box.color) ? box.color.toUpperCase() : designDefaults.box.color,
+      opacity: Number.isFinite(opacity) ? Math.round(Math.min(100, Math.max(0, opacity))) : designDefaults.box.opacity,
+      text: hex(box.text) ? box.text.toUpperCase() : designDefaults.box.text,
+      quotes: flag(box.quotes, designDefaults.box.quotes),
+    },
+    label: text(raw?.label, designDefaults.label, designLimits.label),
+    brand: text(raw?.brand, designDefaults.brand, designLimits.brand),
+    tagline: text(raw?.tagline, designDefaults.tagline, designLimits.tagline),
+    decorations: flag(raw?.decorations, designDefaults.decorations),
+  };
 }
 function scheduleOf(settings) {
   const { timeZone, slots, story, platforms, youtube } = clone(settings);
@@ -687,7 +754,7 @@ function signOut(message = '') {
   app.previews.clear();
   app.songUrls.clear();
   app.fileUrls.clear();
-  app.templateEditor = null;
+  app.templateEditor = app.designDraft = null;
   render();
 }
 function renderSignIn() {
@@ -770,6 +837,7 @@ function unsavedChanges() {
   if (!app.settings) return false;
   if (app.tab === 'schedule' && app.draft) return JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings));
   if (app.tab === 'content' && app.contentDraft) return JSON.stringify(app.contentDraft) !== JSON.stringify(contentOf(app.settings));
+  if (app.tab === 'templates' && designDirty()) return true;
   if (app.tab === 'templates' && app.templateEditor) return JSON.stringify(app.templateEditor.item) !== JSON.stringify(app.templateEditor.original);
   return false;
 }
@@ -777,7 +845,7 @@ function switchTab(id) {
   if (id !== app.tab && unsavedChanges() && !confirm('You have unsaved changes on this page. Leave without saving?')) return;
   if (id !== 'schedule') app.draft = null;
   if (id !== 'content') app.contentDraft = null;
-  if (id !== 'templates') app.templateEditor = null;
+  if (id !== 'templates') app.templateEditor = app.designDraft = null;
   if (id !== 'music') closeEditor();
   app.tab = id;
   history.replaceState(null, '', '#' + id);
@@ -1301,7 +1369,8 @@ function renderSample(post) {
       el('div', { class: 'when' }, el('span', { class: 'kind' }, kindNames[post.kind] ?? post.kind),
         post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null,
         el('span', {}, post.contentSource === 'groq' ? 'written by Groq' : 'built-in idea'),
-        el('span', {}, post.template ? 'your template: ' + (templateName(post.template) ?? 'deleted') : 'system design'),
+        el('span', {}, post.template ? 'your template: ' + (templateName(post.template) ?? 'deleted')
+          : post.design ? `your system design: ${post.design.theme} · ${post.design.layout === 'card' ? 'quote card' : 'big text'}` : 'system design'),
         post.trend?.title ? el('span', {}, 'trend: ' + post.trend.title) : null),
       el('p', { class: 'title' }, post.title),
       music ? el('p', { class: 'small muted' }, 'Music: ' + music.name) : null,
@@ -1342,13 +1411,13 @@ function renderTemplates() {
     el('h2', {}, 'Your templates'),
     el('p', { class: 'muted' }, 'Use your own designs. Upload a picture (or a video for Reels), draw the box where the text goes, and choose how the text looks. Each post’s text is written into that box.'),
     el('ul', { class: 'hint', style: 'margin:8px 0 0;padding-left:18px' },
-      el('li', {}, el('b', {}, 'System designs: '), 'the system makes the design for every post by itself. Nothing to upload.'),
-      el('li', {}, el('b', {}, 'My templates: '), 'always one of yours, a different one each time when you have several.'),
-      el('li', {}, el('b', {}, 'Mix: '), 'yours or a built-in design, picked at random for each post.')),
+      el('li', {}, el('b', {}, 'System designs: '), 'the system makes the design for every post by itself. Nothing to upload. Its look is set in System design below: Auto, or your own colours and fonts.'),
+      el('li', {}, el('b', {}, 'My templates: '), 'always one of yours, a different one each time when you have several. The system writes each post’s text on it.'),
+      el('li', {}, el('b', {}, 'Mix: '), 'yours and the system design take turns. You choose how often yours are used.')),
     el('p', { class: 'hint', style: 'margin-top:8px' }, 'Changes apply to the posts made from now on. To redo the posts already waiting in Buffer, press “Remake with current settings” on the Overview page. ' +
       'To see real results first, press “Make test posts” on the Content page.'),
   );
-  return el('div', {}, intro, Object.entries(templateTypes).map(([type, info]) => renderTemplateGroup(type, info)));
+  return el('div', {}, intro, renderSystemDesign(), Object.entries(templateTypes).map(([type, info]) => renderTemplateGroup(type, info)));
 }
 function renderTemplateGroup(type, info) {
   const group = app.settings.templates[type];
@@ -1360,6 +1429,10 @@ function renderTemplateGroup(type, info) {
       templateUses.map(([value, label]) => el('button', {
         type: 'button', 'aria-pressed': String(group.use === value), disabled: app.busy, onclick: () => setTemplateUse(type, value, label),
       }, label))),
+    group.use === 'mix' ? el('div', { class: 'row small', style: 'margin-top:10px' }, el('span', {}, 'Your templates are used for'),
+      el('select', { style: 'width:auto', disabled: app.busy, 'aria-label': 'How often your templates are used', onchange: event => setTemplateMix(type, event.target.value) },
+        mixShares.map(([value, label]) => el('option', { value, selected: group.mix === value }, label))),
+      el('span', {}, 'and the system design for the rest, taking turns.')) : null,
     system
       ? el('div', { class: 'banner tone-good' }, `✓ The system makes the ${info.name} design for every post by itself. Nothing to upload.` +
         (group.items.length ? ' Your templates below are kept, but only used with “My templates” or “Mix”.' : ''))
@@ -1609,6 +1682,489 @@ function deleteTemplate(type, item) {
     const meta = await fileMeta(item.file);
     if (meta?.sha) await api(contentPath(item.file), { method: 'DELETE', body: { message: `Delete template file ${item.file} (dashboard)`, sha: meta.sha, branch: config.branch } });
   }, 'Template deleted.');
+}
+
+// ---------- System design ----------
+// The look of the posts the system designs itself. Auto: the system picks it, as it always has.
+// Custom: your colour themes, fonts, text box and brand texts (generator/system-design.mjs).
+function designOf(design) {
+  const { mode, ...style } = clone(design);
+  return style;
+}
+function designDirty() {
+  const saved = app.settings?.systemDesign;
+  return !!app.designDraft && !!saved && (saved.mode !== 'custom' || JSON.stringify(app.designDraft) !== JSON.stringify(designOf(saved)));
+}
+function mixColor(a, b, t) {
+  const parts = value => [1, 3, 5].map(index => parseInt(value.slice(index, index + 2), 16));
+  const [x, y] = [parts(a), parts(b)];
+  return '#' + x.map((value, index) => Math.round(value + (y[index] - value) * t).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function rgba(hex, alpha) {
+  const [r, g, b] = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16));
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+// The same colour sums as cardStyle and bigStyle in generator/system-design.mjs.
+function cardStyle(design, theme) {
+  return {
+    top: theme.top, mid: mixColor(theme.top, theme.bottom, 0.5), bottom: theme.bottom, accent: theme.accent, heart: theme.accent,
+    ink: theme.text, font: design.cardFont, bold: design.cardBold, smallFont: design.smallFont,
+    boxColor: design.box.color, boxAlpha: Math.round(design.box.opacity * 2.55), boxText: design.box.text, quotes: design.box.quotes,
+    label: design.label, brand: design.brand, tagline: design.tagline, decorations: design.decorations,
+  };
+}
+function bigStyle(design, theme) {
+  return {
+    first: theme.top, last: theme.bottom, text: theme.text, accent: theme.accent, line: mixColor(theme.text, theme.top, 0.6),
+    font: design.bigFont, bold: design.bigBold, smallFont: design.smallFont, brand: design.brand, decorations: design.decorations,
+  };
+}
+
+// The preview draws with the same sizes and places as render-share-card.ps1 and render-sample.ps1, in pixels of
+// a 1080-wide picture. Fonts and line breaks can differ a little from the real picture.
+const fontInfo = id => templateFonts.find(([name]) => name === id) ?? templateFonts[1];
+function setFont(ctx, id, size, bold) {
+  ctx.font = `${bold ? '700' : '400'} ${size}px ${fontInfo(id)[2]}`;
+}
+function textWidth(ctx, value, id, size, bold) {
+  setFont(ctx, id, size, bold);
+  return ctx.measureText(value).width;
+}
+function fitSize(ctx, value, id, size, room, smallest, bold = true) {
+  const width = textWidth(ctx, value, id, size, bold);
+  return width <= room ? size : Math.max(smallest, Math.floor(size * room / width));
+}
+function drawCentered(ctx, value, id, size, bold, color, x, y) {
+  setFont(ctx, id, size, bold);
+  Object.assign(ctx, { fillStyle: color, textAlign: 'center', textBaseline: 'middle' });
+  ctx.fillText(value, x, y);
+}
+function paintHeart(ctx, x, y, size, color) {
+  ctx.beginPath();
+  ctx.moveTo(x + size * 0.5, y + size * 0.24);
+  ctx.bezierCurveTo(x + size * 0.19, y - size * 0.13, x, y + size * 0.14, x, y + size * 0.39);
+  ctx.bezierCurveTo(x, y + size * 0.66, x + size * 0.35, y + size * 0.86, x + size * 0.5, y + size);
+  ctx.bezierCurveTo(x + size * 0.65, y + size * 0.86, x + size, y + size * 0.66, x + size, y + size * 0.39);
+  ctx.bezierCurveTo(x + size, y + size * 0.14, x + size * 0.81, y - size * 0.13, x + size * 0.5, y + size * 0.24);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+function fillRounded(ctx, color, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+// A gradient across a box at an angle, like GDI+'s LinearGradientBrush.
+function angleGradient(ctx, x, y, w, h, angle, from, to) {
+  const radians = angle * Math.PI / 180;
+  const half = (Math.abs(w * Math.cos(radians)) + Math.abs(h * Math.sin(radians))) / 2;
+  const [dx, dy] = [Math.cos(radians) * half, Math.sin(radians) * half];
+  const gradient = ctx.createLinearGradient(x + w / 2 - dx, y + h / 2 - dy, x + w / 2 + dx, y + h / 2 + dy);
+  gradient.addColorStop(0, from);
+  gradient.addColorStop(1, to);
+  return gradient;
+}
+// Word wrapping the way the quote box does it: each line of the text on its own row, wrapped between words.
+function wrapLines(ctx, text, width) {
+  const rows = [];
+  for (const paragraph of text.split('\n')) {
+    let row = '';
+    for (const word of paragraph.split(' ')) {
+      const next = row ? row + ' ' + word : word;
+      if (row && ctx.measureText(next).width > width) {
+        rows.push(row);
+        row = word;
+      } else row = next;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+const cardLayouts = {
+  post: { height: 1350, flares: [[-158, -91, 545, 510], [874, 300, 369, 368], [-120, 820, 285, 280], [674, 1000, 635, 600]],
+    heartX: 905, heartTop: 38, heartLow: 1010, pill: 120, quoteCenter: 640, quoteMax: 440, boxMin: 440, brand: 1028, tagline: 1150 },
+  story: { height: 1920, flares: [[-158, -91, 545, 510], [874, 427, 369, 368], [-120, 1190, 285, 280], [674, 1471, 635, 600]],
+    heartX: 835, heartTop: 156, heartLow: 1435, pill: 267, quoteCenter: 905, quoteMax: 530, boxMin: 520, brand: 1408, tagline: 1540 },
+};
+function paintQuoteCard(ctx, kind, style, lines) {
+  const L = cardLayouts[kind];
+  const feed = kind === 'post';
+  if (!feed) {
+    ctx.fillStyle = angleGradient(ctx, 0, 0, 1080, 1920, 57, style.mid, style.bottom);
+    ctx.fillRect(0, 0, 1080, 1920);
+  }
+  const [ax, ay, aw, ah] = feed ? [0, 0, 1080, 1350] : [20, 20, 1040, 1880];
+  const outline = new Path2D();
+  if (feed) outline.rect(ax, ay, aw, ah);
+  else outline.roundRect(ax, ay, aw, ah, 114);
+  const gradient = ctx.createLinearGradient(0, ay, 0, ay + ah);
+  gradient.addColorStop(0, style.top);
+  gradient.addColorStop(0.5, style.mid);
+  gradient.addColorStop(1, style.bottom);
+  ctx.fillStyle = gradient;
+  ctx.fill(outline);
+  if (style.decorations) {
+    ctx.save();
+    ctx.clip(outline);
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    for (const [x, y, w, h] of L.flares) {
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    paintHeart(ctx, L.heartX, L.heartTop, 65, 'rgba(255,255,255,0.2)');
+    paintHeart(ctx, 900, L.heartLow, 38, 'rgba(255,255,255,0.25)');
+    ctx.restore();
+  }
+  if (style.label) {
+    const icon = style.decorations ? 63 : 0;
+    const size = fitSize(ctx, style.label, style.smallFont, 42, 880 - icon, 24);
+    const width = textWidth(ctx, style.label, style.smallFont, size, true);
+    const pill = 49 + icon + width + 49;
+    const left = 540 - pill / 2;
+    fillRounded(ctx, rgba(style.ink, 48 / 255), left, L.pill, pill, 108, 54);
+    if (style.decorations) {
+      fillRounded(ctx, '#FFFFFF', left + 49, L.pill + 34, 52, 39, 7);
+      paintHeart(ctx, left + 62, L.pill + 40, 26, '#E04D78');
+    }
+    drawCentered(ctx, style.label, style.smallFont, size, true, style.ink, left + 49 + icon + width / 2, L.pill + 54.5);
+  }
+  const ratio = fontInfo(style.font)[3];
+  let size = 56;
+  let rows = [];
+  for (; size >= 26; size -= 2) {
+    setFont(ctx, style.font, size, style.bold);
+    rows = wrapLines(ctx, lines.join('\n'), 700);
+    if (rows.length * size * ratio <= L.quoteMax) break;
+  }
+  size = Math.max(size, 26);
+  const length = rows.length * size * ratio;
+  const boxHeight = Math.max(L.boxMin, length + 254);
+  const top = L.quoteCenter - boxHeight / 2;
+  if (style.boxAlpha > 0) {
+    fillRounded(ctx, `rgba(9,5,20,${Math.round(35 * style.boxAlpha / 255) / 255})`, 97, top + 21, 886, boxHeight + 9, 80);
+    fillRounded(ctx, rgba(style.boxColor, style.boxAlpha / 255), 104, top, 872, boxHeight, 75);
+  }
+  if (style.quotes) {
+    drawCentered(ctx, '“', 'Segoe UI', 183, true, style.accent, 199, top + 93);
+    drawCentered(ctx, '”', 'Segoe UI', 183, true, style.accent, 887, top + boxHeight - 37);
+  }
+  const middle = top + 130 + (boxHeight - 242) / 2;
+  rows.forEach((row, index) => drawCentered(ctx, row, style.font, size, style.bold, style.boxText, 540, middle - length / 2 + (index + 0.5) * size * ratio));
+  if (style.brand) drawCentered(ctx, style.brand, style.smallFont, fitSize(ctx, style.brand, style.smallFont, 100, 900, 40), true, style.ink, 540, L.brand + 69);
+  if (style.tagline) {
+    const heartRoom = style.decorations ? 57 : 0;
+    const tagSize = fitSize(ctx, style.tagline, style.smallFont, 43, 900 - heartRoom, 24);
+    const width = textWidth(ctx, style.tagline, style.smallFont, tagSize, true);
+    const left = 540 - (width + heartRoom) / 2;
+    drawCentered(ctx, style.tagline, style.smallFont, tagSize, true, style.ink, left + width / 2, L.tagline + 39.5);
+    if (style.decorations) paintHeart(ctx, left + width + 11, L.tagline + 21, 46, style.heart);
+  }
+}
+// kind: post (the 4:5 picture), story, or reel (the Reel screen with the two main lines).
+function paintBigText(ctx, kind, style, lines, hook, logo) {
+  const height = kind === 'post' ? 1350 : 1920;
+  ctx.fillStyle = angleGradient(ctx, 0, 0, 1080, height, 55, style.first, style.last);
+  ctx.fillRect(0, 0, 1080, height);
+  const circle = (color, x, y, size, stroke = 0) => {
+    ctx.beginPath();
+    ctx.ellipse(x + size / 2, y + size / 2, size / 2, size / 2, 0, 0, Math.PI * 2);
+    if (stroke) Object.assign(ctx, { strokeStyle: color, lineWidth: stroke }).stroke();
+    else Object.assign(ctx, { fillStyle: color }).fill();
+  };
+  const write = (value, id, size, color, x, y, bold) => {
+    if (!value) return;
+    setFont(ctx, id, size, bold);
+    const fit = Math.floor(size * Math.min(1, 900 / Math.max(1, ctx.measureText(value).width + size / 6)));
+    setFont(ctx, id, fit, bold);
+    Object.assign(ctx, { fillStyle: color, textAlign: 'left', textBaseline: 'top' });
+    ctx.fillText(value, x, y);
+  };
+  const signature = y => {
+    if (logo) ctx.drawImage(logo, 89, y, 66, 66);
+    else fillRounded(ctx, style.accent, 89, y, 66, 66, 14);
+    if (style.brand) {
+      setFont(ctx, style.smallFont, 41, true);
+      Object.assign(ctx, { fillStyle: style.text, textAlign: 'left', textBaseline: 'top' });
+      ctx.fillText(style.brand, 173, y + 6);
+    }
+  };
+  if (kind === 'post') {
+    if (style.decorations) {
+      circle(style.line, 570, -86, 605, 3);
+      circle(style.line, 621, -31, 499, 2);
+      circle(style.accent, 918, 339, 20);
+    }
+    signature(100);
+    write(lines[0], style.font, 91, style.text, 86, 448, style.bold);
+    write(lines[1], style.font, 91, style.accent, 86, 561, style.bold);
+    ctx.fillStyle = style.line;
+    ctx.fillRect(89, 1042, 900, 2);
+    write(hook, style.smallFont, 41, style.text, 88, 1101, false);
+    return;
+  }
+  if (style.decorations) {
+    circle(style.line, 512, 243, 740, 3);
+    circle(style.accent, 842, 974, 20);
+  }
+  signature(204);
+  write(lines[0], style.font, 91, style.text, 86, 716, style.bold);
+  write(lines[1], style.font, 91, style.accent, 86, 829, style.bold);
+  ctx.fillStyle = style.line;
+  ctx.fillRect(91, 1028, 166, 4);
+  if (kind === 'story') write(hook, style.smallFont, 44, style.text, 88, 1100, false);
+}
+// One preview picture. width is in screen pixels; the drawing is sharp on phones too.
+function designCanvas(kind, layout, style, lines, hook, logo, width = 150) {
+  const height = kind === 'post' ? 1350 : 1920;
+  const scale = Math.min(3, window.devicePixelRatio || 1);
+  const canvas = el('canvas', { width: Math.round(width * scale), height: Math.round(width * height / 1080 * scale), style: `width:${width}px` });
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(canvas.width / 1080, 0, 0, canvas.width / 1080, 0, 0);
+  if (layout === 'card') paintQuoteCard(ctx, kind, style, lines);
+  else paintBigText(ctx, kind, style, lines, hook, logo);
+  return canvas;
+}
+const designSamples = {
+  short: { lines: ['Your kindness', 'is not small.'], hook: 'Tell someone today.' },
+  long: { lines: ['Some people make a whole room', 'feel lighter just by being there.'], hook: 'A small compliment can stay for years.' },
+};
+let designLogo = null;
+function loadDesignLogo(redraw) {
+  if (designLogo) return;
+  repoFileUrl('assets/logo.png').then(url => {
+    const image = new Image();
+    image.onload = () => { designLogo = image; redraw(); };
+    image.src = url;
+  }).catch(() => {});
+}
+// The preview pictures: in Auto a few examples of what the system makes; in Custom your design with one theme.
+function designPreviewNodes(design, auto) {
+  const sample = designSamples[app.designPreview.sample] ?? designSamples.short;
+  const figure = (title, canvas) => {
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'Preview: ' + title);
+    return el('figure', {}, canvas, el('figcaption', {}, title));
+  };
+  if (auto) {
+    const theme = name => defaultThemes.find(item => item.name === name);
+    const base = { ...designDefaults };
+    return [
+      figure('Post · quote card', designCanvas('post', 'card', cardStyle(base, theme('Purple')), sample.lines, sample.hook, designLogo)),
+      figure('Post · big text', designCanvas('post', 'bigtext', bigStyle(base, theme('Plum')), sample.lines, sample.hook, designLogo)),
+      figure('Story', designCanvas('story', 'card', cardStyle(base, theme('Night')), sample.lines, sample.hook, designLogo)),
+      figure('Reel', designCanvas('reel', 'bigtext', bigStyle(base, theme('Blush')), sample.lines, sample.hook, designLogo)),
+    ];
+  }
+  const theme = design.themes[Math.min(app.designPreview.theme, design.themes.length - 1)];
+  const card = cardStyle(design, theme);
+  const big = bigStyle(design, theme);
+  const nodes = [];
+  for (const [type, title] of [['post', 'Post'], ['story', 'Story']]) {
+    const layout = design.layouts[type];
+    if (layout !== 'bigtext') nodes.push(figure(title + ' · quote card', designCanvas(type, 'card', card, sample.lines, sample.hook, designLogo)));
+    if (layout !== 'card') nodes.push(figure(title + ' · big text', designCanvas(type, 'bigtext', big, sample.lines, sample.hook, designLogo)));
+  }
+  nodes.push(figure('Reel', designCanvas('reel', 'bigtext', big, sample.lines, sample.hook, designLogo)));
+  return nodes;
+}
+function setDesignMode(mode) {
+  const saved = app.settings.systemDesign;
+  if (mode === 'custom') {
+    if (!app.designDraft) {
+      app.designDraft = designOf(saved);
+      render();
+      requestAnimationFrame(() => document.getElementById('system-design')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+    }
+    return;
+  }
+  if (saved.mode !== 'custom') {
+    // Custom was only opened, never saved: close it.
+    if (app.designDraft && JSON.stringify(app.designDraft) !== JSON.stringify(designOf(saved)) && !confirm('Close your design without saving it?')) return;
+    app.designDraft = null;
+    render();
+    return;
+  }
+  if (designDirty() && !confirm('Your unsaved changes to the design will be lost. Switch to Auto?')) return;
+  act(async () => {
+    await updateSettings(settings => { settings.systemDesign.mode = 'auto'; }, 'System design: Auto (dashboard)');
+    app.designDraft = null;
+  }, 'Auto is on: the system picks the look itself again. Your own design is kept for when you choose Custom again.');
+}
+function renderSystemDesign() {
+  const saved = app.settings.systemDesign;
+  if (saved.mode === 'custom') app.designDraft ??= designOf(saved);
+  const draft = app.designDraft;
+  app.designPreview ??= { theme: 0, sample: 'short' };
+  const previews = el('div', { class: 'dpreview' });
+  const drawPreviews = () => setChildren(previews, designPreviewNodes(draft, !draft));
+  loadDesignLogo(() => { if (previews.isConnected) drawPreviews(); });
+  const sampleChoice = el('div', { class: 'seg', role: 'group', 'aria-label': 'Sample text' },
+    [['short', 'Short text'], ['long', 'Long text']].map(([value, label]) => el('button', {
+      type: 'button', 'aria-pressed': String(app.designPreview.sample === value),
+      onclick: event => {
+        app.designPreview.sample = value;
+        for (const button of event.currentTarget.parentNode.children) button.setAttribute('aria-pressed', String(button === event.currentTarget));
+        drawPreviews();
+      },
+    }, label)));
+  const header = [
+    el('h2', {}, 'System design'),
+    el('p', { class: 'muted' }, 'The look of the posts the system designs itself (everything that does not use one of your templates).'),
+    el('div', { class: 'seg', role: 'group', 'aria-label': 'System design', style: 'margin-top:10px' },
+      [['auto', 'Auto'], ['custom', 'Custom']].map(([value, label]) => el('button', {
+        type: 'button', disabled: app.busy, 'aria-pressed': String(value === (draft ? 'custom' : 'auto')), onclick: () => setDesignMode(value),
+      }, label))),
+  ];
+  if (!draft) {
+    queueMicrotask(drawPreviews);
+    return el('section', { class: 'card', id: 'system-design' }, header,
+      el('div', { class: 'banner tone-good' }, '✓ Auto: the system picks the colours, fonts and layout for every post by itself, using the Letyetbe themes, the way it has worked so far.'),
+      el('p', { class: 'hint', style: 'margin-top:10px' }, 'Some examples of what it makes. Choose Custom to set your own colours, fonts, text box and brand texts.'),
+      el('div', { style: 'margin-top:8px' }, sampleChoice), previews);
+  }
+
+  const errorsNode = el('div', { class: 'errors' });
+  const saveButton = el('button', { class: 'btn primary' }, 'Save');
+  const testToo = el('input', { type: 'checkbox', checked: true });
+  const themeChoice = el('div', { class: 'seg', role: 'group', 'aria-label': 'Theme shown in the preview' });
+  const refresh = () => {
+    app.designPreview.theme = Math.min(app.designPreview.theme, draft.themes.length - 1);
+    setChildren(themeChoice, draft.themes.map((theme, index) => el('button', {
+      type: 'button', 'aria-pressed': String(index === app.designPreview.theme),
+      onclick: () => { app.designPreview.theme = index; refresh(); },
+    }, theme.name || 'Theme ' + (index + 1))));
+    drawPreviews();
+    const errors = [];
+    if (draft.themes.some(theme => !theme.name.trim())) errors.push('Give every colour theme a name.');
+    setChildren(errorsNode, errors.map(text => el('p', {}, '• ' + text)));
+    saveButton.disabled = app.busy || !designDirty() || errors.length > 0;
+  };
+  const colourField = (label, value, onPick) => el('label', { class: 'field' }, el('span', {}, label),
+    el('input', { type: 'color', value: value.toLowerCase(), oninput: event => { onPick(event.target.value.toUpperCase()); refresh(); } }));
+  const fontSelect = (value, onPick) => el('select', { onchange: event => { onPick(event.target.value); refresh(); } },
+    templateFonts.map(([id, label]) => el('option', { value: id, selected: value === id }, label)));
+  const toggle = (checked, label, onChange) => el('label', { class: 'switch' },
+    el('input', { type: 'checkbox', checked, onchange: event => { onChange(event.target.checked); refresh(); } }),
+    el('span', { class: 'track' }), el('span', {}, label));
+  const choice = (options, current, onPick) => {
+    const group = el('div', { class: 'seg', role: 'group' });
+    for (const [value, label] of options) {
+      group.append(el('button', { type: 'button', 'aria-pressed': String(value === current), onclick: event => {
+        for (const button of group.children) button.setAttribute('aria-pressed', String(button === event.currentTarget));
+        onPick(value);
+        refresh();
+      } }, label));
+    }
+    return group;
+  };
+  const textField = (label, key, placeholder) => el('label', { class: 'field' }, el('span', {}, label),
+    el('input', { type: 'text', value: draft[key], maxlength: designLimits[key], placeholder,
+      oninput: event => { draft[key] = event.target.value; refresh(); } }));
+
+  const themeRows = draft.themes.map((theme, index) => {
+    const swatch = el('div', { class: 'swatch', 'aria-hidden': 'true' });
+    const paint = () => {
+      swatch.style.background = `linear-gradient(160deg, ${theme.top}, ${theme.bottom})`;
+      swatch.replaceChildren(el('b', { style: `color:${theme.text}` }, 'Aa'), el('i', { style: `background:${theme.accent}` }));
+    };
+    paint();
+    const colour = (label, key) => colourField(label, theme[key], value => { theme[key] = value; paint(); });
+    return el('div', { class: 'theme-row' },
+      swatch,
+      el('label', { class: 'field', style: 'flex:1 1 140px' }, el('span', {}, 'Name'),
+        el('input', { type: 'text', value: theme.name, maxlength: 30, oninput: event => { theme.name = event.target.value; refresh(); } })),
+      el('div', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
+        colour('Top', 'top'), colour('Bottom', 'bottom'), colour('Text', 'text'), colour('Accent', 'accent')),
+      el('button', { class: 'btn small', disabled: draft.themes.length < 2, title: draft.themes.length < 2 ? 'At least one theme is needed' : null,
+        onclick: () => { draft.themes.splice(index, 1); render(); } }, 'Delete'));
+  });
+
+  saveButton.addEventListener('click', () => {
+    const change = clone(draft);
+    for (const theme of change.themes) theme.name = theme.name.trim();
+    for (const key of ['label', 'brand', 'tagline']) change[key] = change[key].replace(/\s+/g, ' ').trim();
+    const test = testToo.checked;
+    act(async () => {
+      await updateSettings(settings => { settings.systemDesign = { mode: 'custom', ...change }; }, 'Change the system design (dashboard)');
+      app.designDraft = null;
+      if (test) await dispatch(config.postsWorkflow, { mode: 'sample' });
+    }, test ? 'Saved. Test posts with your design are being made: see them on the Content page in about 2–4 minutes.'
+      : 'Saved. New posts use your design from now on.');
+  });
+
+  const editor = el('div', { class: 'stack', style: 'margin-top:14px' },
+    saved.mode !== 'custom' ? el('div', { class: 'banner tone-warn' }, 'Not saved yet: your posts keep the Auto design until you press Save below.') : null,
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Preview'),
+      el('p', { class: 'hint' }, 'Close to the real thing. Fonts and line breaks can differ a little; test posts show exactly how posts look.'),
+      el('div', { class: 'row', style: 'margin-top:8px' }, themeChoice, sampleChoice), previews),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Colour themes'),
+      el('p', { class: 'hint' }, 'The background goes from the top colour to the bottom colour. The text colour is for the big text and the brand texts; the accent colour is for the second line, the quote marks and the hearts. Posts take turns through your themes.'),
+      themeRows,
+      el('button', { class: 'btn small', style: 'margin-top:8px', disabled: draft.themes.length >= maxThemes, onclick: () => {
+        const source = draft.themes[app.designPreview.theme] ?? defaultThemes[0];
+        draft.themes.push({ ...source, name: 'Theme ' + (draft.themes.length + 1) });
+        app.designPreview.theme = draft.themes.length - 1;
+        render();
+      } }, draft.themes.length >= maxThemes ? `${maxThemes} themes is the most` : '+ Add a theme')),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Layout'),
+      el('p', { class: 'hint' }, 'Quote card: the text in a box, with your label, brand name and tagline. Big text: large text on the background with your logo, like the Reels. Reels always use big text.'),
+      el('div', { class: 'grid2', style: 'margin-top:8px' },
+        el('div', { class: 'field' }, el('span', {}, 'Posts'), choice(designLayouts, draft.layouts.post, value => { draft.layouts.post = value; })),
+        el('div', { class: 'field' }, el('span', {}, 'Stories'), choice(designLayouts, draft.layouts.story, value => { draft.layouts.story = value; })))),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Fonts'),
+      el('div', { class: 'grid2', style: 'margin-top:8px' },
+        el('div', { class: 'field' }, el('span', {}, 'Text in the quote card'),
+          el('div', { class: 'row', style: 'flex-wrap:nowrap' }, fontSelect(draft.cardFont, value => { draft.cardFont = value; }),
+            toggle(draft.cardBold, 'Bold', value => { draft.cardBold = value; }))),
+        el('div', { class: 'field' }, el('span', {}, 'Big text'),
+          el('div', { class: 'row', style: 'flex-wrap:nowrap' }, fontSelect(draft.bigFont, value => { draft.bigFont = value; }),
+            toggle(draft.bigBold, 'Bold', value => { draft.bigBold = value; }))),
+        el('label', { class: 'field' }, el('span', {}, 'Label, brand name, tagline and website'), fontSelect(draft.smallFont, value => { draft.smallFont = value; })))),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Text box (quote card)'),
+      el('div', { class: 'row', style: 'gap:16px;align-items:flex-end;margin-top:8px' },
+        colourField('Box colour', draft.box.color, value => { draft.box.color = value; }),
+        colourField('Text colour', draft.box.text, value => { draft.box.text = value; }),
+        el('div', { class: 'field', style: 'flex:1 1 200px' }, el('span', {}, 'How solid the box is'),
+          el('div', { class: 'row', style: 'flex-wrap:nowrap' },
+            el('input', { type: 'range', min: 0, max: 100, step: 5, value: draft.box.opacity, 'aria-label': 'How solid the box is', style: 'flex:1',
+              oninput: event => { draft.box.opacity = Number(event.target.value); event.target.nextSibling.textContent = boxLabel(draft.box.opacity); refresh(); } }),
+            el('b', { style: 'min-width:72px' }, boxLabel(draft.box.opacity)))),
+        toggle(draft.box.quotes, 'Quote marks', value => { draft.box.quotes = value; }))),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Brand texts'),
+      el('p', { class: 'hint' }, 'Leave one empty to leave it out. The brand name also goes next to your logo and on the last screen of Reels.'),
+      el('div', { class: 'grid2', style: 'margin-top:8px' },
+        textField('Label at the top of the quote card', 'label', 'For example: A kind word for me'),
+        textField('Brand name', 'brand', 'For example: letyetbe'),
+        textField('Tagline under the brand name', 'tagline', 'For example: kind words, nearby'),
+        el('div', { class: 'field' }, el('span', {}, 'Decorations'), toggle(draft.decorations, 'Hearts and circles', value => { draft.decorations = value; })))),
+  );
+  const bar = el('div', { class: 'savebar' },
+    saveButton,
+    el('button', { class: 'btn', onclick: () => { app.designDraft = saved.mode === 'custom' ? designOf(saved) : null; render(); } },
+      saved.mode === 'custom' ? 'Undo changes' : 'Cancel'),
+    el('button', { class: 'btn ghost', title: 'Start again from the original look', onclick: () => {
+      if (!confirm('Put every design setting back to the starting look? Nothing is saved until you press Save.')) return;
+      app.designDraft = clone(designDefaults);
+      app.designPreview.theme = 0;
+      render();
+    } }, 'Reset'),
+    el('label', { class: 'row small' }, testToo, 'Also make test posts'),
+    errorsNode,
+  );
+  queueMicrotask(refresh);
+  return el('section', { class: 'card', id: 'system-design' }, header, editor, bar);
+}
+function boxLabel(opacity) {
+  return opacity === 0 ? 'No box' : opacity === 100 ? 'Solid' : opacity + '%';
+}
+function setTemplateMix(type, mix) {
+  const info = templateTypes[type];
+  const label = mixShares.find(([id]) => id === mix)?.[1] ?? mix;
+  act(() => updateSettings(settings => { settings.templates[type].mix = mix; }, `${info.plural}: Mix, yours in ${label} (dashboard)`),
+    `${info.plural}: your templates are used for ${label}, the system design for the rest.`);
 }
 
 // ---------- Music ----------
