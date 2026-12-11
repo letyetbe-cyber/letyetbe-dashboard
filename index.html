@@ -224,6 +224,10 @@ function el(tag, props, ...children) {
   }
   return node;
 }
+// Like replaceChildren, but skips null and false the way el() does (replaceChildren would show them as text).
+function setChildren(node, ...children) {
+  node.replaceChildren(...children.flat(Infinity).filter(child => child != null && child !== false));
+}
 const clone = value => JSON.parse(JSON.stringify(value));
 const pad = number => String(number).padStart(2, '0');
 function clock(seconds) {
@@ -867,7 +871,7 @@ function postThumb(post) {
     post.kind === 'video' ? '▶' : post.kind === 'story' ? '◷' : '▣');
   if (post.preview) {
     loadPreview(post.preview).then(url => {
-      if (url) thumb.replaceChildren(el('img', { src: url, alt: '' }), post.video ? el('span', { class: 'play', 'aria-hidden': 'true' }, '▶') : null);
+      if (url) setChildren(thumb, el('img', { src: url, alt: '' }), post.video ? el('span', { class: 'play', 'aria-hidden': 'true' }, '▶') : null);
     });
   }
   return thumb;
@@ -922,13 +926,13 @@ async function showPreview(post) {
   if (!dialog.open || turn !== previewTurn) return; // closed, or another post was opened meanwhile
   if (video) {
     const player = el('video', { src: video, poster: picture, controls: true, playsInline: true, preload: 'auto' });
-    player.addEventListener('error', () => stage.replaceChildren(
+    player.addEventListener('error', () => setChildren(stage,
       picture ? el('img', { src: picture, alt: post.title }) : null,
       el('p', { class: 'empty', style: 'margin:16px' }, 'This browser could not play the video. It is in Buffer too.')), { once: true });
     stage.replaceChildren(player);
     player.play().catch(() => {}); // Some browsers want a tap on ▶ first.
   } else {
-    stage.replaceChildren(
+    setChildren(stage,
       picture ? el('img', { src: picture, alt: post.title }) : null,
       post.kind === 'video'
         ? el('p', { class: 'small muted', style: 'margin:10px 12px 0' }, post.preview && !post.video
