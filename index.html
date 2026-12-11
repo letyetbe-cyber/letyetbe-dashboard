@@ -102,7 +102,7 @@ details.more pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; paddin
 .banner { margin-top: 14px; padding: 10px 14px; border-radius: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .field { display: grid; gap: 4px; align-content: start; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
-input[type=text], input[type=password], input[type=time], input[type=number], select, textarea { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; min-height: 40px; width: 100%; }
+input[type=text], input[type=password], input[type=time], input[type=date], input[type=number], select, textarea { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; min-height: 40px; width: 100%; }
 textarea { font: inherit; color: inherit; resize: vertical; line-height: 1.45; }
 .hint { font-size: 13px; color: var(--muted); }
 .caption-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; padding: 10px 12px; background: var(--soft); border-radius: 10px; border: 1px dashed var(--line); }
@@ -175,6 +175,19 @@ input[type=color] { width: 54px; height: 40px; padding: 2px; border: 1px solid v
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } .switch span.track, .switch span.track::after { transition: none; } }
+/* Campaigns page: the element tiles, on a checked background that shows what is see-through. */
+.elements { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 10px; }
+.element { border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: grid; gap: 6px; align-content: start; }
+.element.off .checker { opacity: .45; }
+.element select { min-height: 34px; padding: 4px 8px; font-size: 13px; }
+.checker { aspect-ratio: 1; border-radius: 8px; display: grid; place-items: center; overflow: hidden; color: var(--muted);
+  background: repeating-conic-gradient(#e9e6f2 0 25%, #ffffff 0 50%) 0 0 / 16px 16px; }
+.checker img { max-width: 86%; max-height: 86%; object-fit: contain; display: block; }
+@media (prefers-color-scheme: dark) { .checker { background: repeating-conic-gradient(#2a2638 0 25%, #1d1a28 0 50%) 0 0 / 16px 16px; } }
+.presets { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.preset { border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px 4px 4px; display: inline-flex; gap: 8px; align-items: center; background: var(--card); cursor: pointer; font-weight: 600; font-size: 13px; }
+.preset i { width: 26px; height: 26px; border-radius: 7px; display: block; flex: none; }
+.preset[aria-pressed="true"] { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
 </style>
 </head>
 <body>
@@ -266,7 +279,7 @@ const app = {
   session: null, settings: null, history: null, lastRun: null, status: null, runs: [],
   tab: 'overview', draft: null, loading: false, loadedAt: 0, error: '',
   previews: new Map(), songUrls: new Map(), editor: null, watchUntil: 0, watchTimer: null, refreshTimer: null,
-  templateEditor: null, fileUrls: new Map(), uploading: null, designDraft: null, designPreview: null,
+  templateEditor: null, fileUrls: new Map(), uploading: null, designDraft: null, designPreview: null, campaignEditor: null,
 };
 
 // ---------- Small helpers ----------
@@ -497,6 +510,7 @@ function normalizeSettings(raw) {
     }];
   }));
   s.systemDesign = normalizeDesign(s.systemDesign);
+  s.campaigns = normalizeCampaigns(s.campaigns);
   return s;
 }
 // The system design as generator/system-design.mjs reads it: what cannot be used gets the default.
@@ -704,7 +718,7 @@ async function act(work, done) {
   render();
   try {
     await work();
-    toast(done);
+    toast(typeof done === 'function' ? done() : done);
   } catch (error) {
     if (error.status !== 401) toast(error.message, 'bad');
   } finally {
@@ -754,7 +768,9 @@ function signOut(message = '') {
   app.previews.clear();
   app.songUrls.clear();
   app.fileUrls.clear();
-  app.templateEditor = app.designDraft = null;
+  elementPictures.clear();
+  elementLoaded.clear();
+  app.templateEditor = app.designDraft = app.campaignEditor = null;
   render();
 }
 function renderSignIn() {
@@ -810,7 +826,7 @@ function render() {
     ? el('div', { class: 'card center muted' }, app.error ? el('p', { class: 'errors' }, app.error) : el('p', {}, el('span', { class: 'spinner' }), ' Loading…'),
       app.error ? el('button', { class: 'btn', style: 'margin-top:10px', onclick: () => loadAll() }, 'Try again') : null)
     : app.tab === 'schedule' ? renderSchedule() : app.tab === 'content' ? renderContent() : app.tab === 'templates' ? renderTemplates()
-      : app.tab === 'music' ? renderMusic() : renderOverview();
+      : app.tab === 'campaigns' ? renderCampaigns() : app.tab === 'music' ? renderMusic() : renderOverview();
   root.replaceChildren(renderHeaderNode(), el('main', { class: 'wrap' }, app.error && app.settings ? el('div', { class: 'banner tone-bad' }, app.error) : null, body));
 }
 function renderHeader() {
@@ -818,7 +834,7 @@ function renderHeader() {
 }
 function renderHeaderNode() {
   const paused = app.settings?.paused;
-  const tabs = [['overview', 'Overview'], ['schedule', 'Schedule'], ['content', 'Content'], ['templates', 'Templates'], ['music', 'Music']];
+  const tabs = [['overview', 'Overview'], ['schedule', 'Schedule'], ['content', 'Content'], ['templates', 'Templates'], ['campaigns', 'Campaigns'], ['music', 'Music']];
   return el('header', { class: 'top' },
     el('div', { class: 'topbar' },
       el('div', { class: 'logo' }, el('i', {}, '♥'), 'Letyetbe'),
@@ -832,9 +848,10 @@ function renderHeaderNode() {
     }, label))),
   );
 }
-// True when the Schedule, Content or Templates page has changes that are not saved yet.
+// True when the Schedule, Content, Templates or Campaigns page has changes that are not saved yet.
 function unsavedChanges() {
   if (!app.settings) return false;
+  if (app.tab === 'campaigns' && app.campaignEditor) return app.campaignEditor.isNew || campaignDirty();
   if (app.tab === 'schedule' && app.draft) return JSON.stringify(app.draft) !== JSON.stringify(scheduleOf(app.settings));
   if (app.tab === 'content' && app.contentDraft) return JSON.stringify(app.contentDraft) !== JSON.stringify(contentOf(app.settings));
   if (app.tab === 'templates' && designDirty()) return true;
@@ -846,6 +863,7 @@ function switchTab(id) {
   if (id !== 'schedule') app.draft = null;
   if (id !== 'content') app.contentDraft = null;
   if (id !== 'templates') app.templateEditor = app.designDraft = null;
+  if (id !== 'campaigns') app.campaignEditor = null;
   if (id !== 'music') closeEditor();
   app.tab = id;
   history.replaceState(null, '', '#' + id);
@@ -992,7 +1010,8 @@ function renderPost(post) {
     thumb,
     el('div', { class: 'body' },
       el('div', { class: 'when' }, el('b', { style: 'color:var(--ink)' }, when(post.scheduledAt)), el('span', { class: 'kind' }, kindNames[post.kind] ?? post.kind),
-        post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null),
+        post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null,
+        post.campaign ? el('span', { class: 'chip tone-muted', title: 'Made in the design of this campaign' }, '✦ ' + post.campaign.name) : null),
       el('p', { class: 'title' }, post.title),
       targets.length ? el('div', { class: 'chips' }, targets.map(key => {
         const state = deliveryState(post, key);
@@ -1354,7 +1373,8 @@ function renderSamplesCard() {
     failed ? el('div', { class: 'banner tone-bad' }, el('span', {}, 'The last test run failed.'),
       el('a', { href: lastDone.html_url, target: '_blank', rel: 'noopener' }, 'Details')) : null,
     samples ? [
-      el('p', { class: 'small muted', style: 'margin-top:10px' }, 'Made ' + ago(samples.madeAt) + '. Tap a picture to see it, or ▶ to play the Reel.'),
+      el('p', { class: 'small muted', style: 'margin-top:10px' }, 'Made ' + ago(samples.madeAt) +
+        (samples.campaign ? ` for the campaign “${samples.campaign.name}”` : '') + '. Tap a picture to see it, or ▶ to play the Reel.'),
       (samples.problems ?? []).map(text => el('div', { class: 'banner tone-bad' }, text)),
       (samples.warnings ?? []).map(text => el('div', { class: 'banner tone-warn' }, text)),
       samples.posts?.length ? el('div', { class: 'posts', style: 'margin-top:10px' }, samples.posts.map(renderSample)) : null,
@@ -1370,7 +1390,8 @@ function renderSample(post) {
         post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null,
         el('span', {}, post.contentSource === 'groq' ? 'written by Groq' : 'built-in idea'),
         el('span', {}, post.template ? 'your template: ' + (templateName(post.template) ?? 'deleted')
-          : post.design ? `your system design: ${post.design.theme} · ${post.design.layout === 'card' ? 'quote card' : 'big text'}` : 'system design'),
+          : post.campaign ? `campaign: ${post.campaign.name} · ${(campaignLayoutInfo[post.campaign.layout]?.[0] ?? post.campaign.layout).toLowerCase()}`
+            : post.design ? `your system design: ${post.design.theme} · ${post.design.layout === 'card' ? 'quote card' : 'big text'}` : 'system design'),
         post.trend?.title ? el('span', {}, 'trend: ' + post.trend.title) : null),
       el('p', { class: 'title' }, post.title),
       music ? el('p', { class: 'small muted' }, 'Music: ' + music.name) : null,
@@ -2167,6 +2188,1151 @@ function setTemplateMix(type, mix) {
     `${info.plural}: your templates are used for ${label}, the system design for the rest.`);
 }
 
+// ---------- Campaign elements: getting an uploaded picture ready ----------
+// Every element is stored as a PNG with a see-through background, its empty edges cut off, at most 1600 pixels
+// long. SVG drawings are drawn at that size so they stay sharp. A picture without a see-through background gets
+// its plain background (white or one colour) removed; any other background is refused.
+const elementExtensions = ['png', 'svg', 'webp', 'jpg', 'jpeg'];
+const maxElementSide = 1600;
+const maxElementBytes = 20 * 1024 * 1024;
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('could not be opened as a picture'));
+    image.src = url;
+  });
+}
+async function svgUrl(file) {
+  const doc = new DOMParser().parseFromString(await file.text(), 'image/svg+xml');
+  const svg = doc.documentElement;
+  if (svg.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) throw new Error('is not an SVG drawing this page can read');
+  const length = value => /^\s*[\d.]+\s*(px)?\s*$/.test(value ?? '') ? parseFloat(value) : NaN;
+  const box = (svg.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  let w = length(svg.getAttribute('width'));
+  let h = length(svg.getAttribute('height'));
+  if (!(w > 0 && h > 0)) [w, h] = box.length === 4 && box[2] > 0 && box[3] > 0 ? [box[2], box[3]] : [1000, 1000];
+  if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const scale = maxElementSide / Math.max(w, h);
+  svg.setAttribute('width', String(Math.round(w * scale)));
+  svg.setAttribute('height', String(Math.round(h * scale)));
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  return URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' }));
+}
+// Takes away a plain background: the colour almost all of the picture's edge has, and everything of that colour
+// joined to the edge. Returns why it could not, or '' when it worked.
+function removePlainBackground(image) {
+  const { width: w, height: h, data: px } = image;
+  const border = [];
+  for (let x = 0; x < w; x++) border.push(x, (h - 1) * w + x);
+  for (let y = 1; y < h - 1; y++) border.push(y * w, y * w + w - 1);
+  const median = channel => {
+    const values = border.map(index => px[index * 4 + channel]).sort((a, b) => a - b);
+    return values[values.length >> 1];
+  };
+  const [r, g, b] = [0, 1, 2].map(median);
+  const distance = index => Math.hypot(px[index * 4] - r, px[index * 4 + 1] - g, px[index * 4 + 2] - b);
+  const tolerance = 40;
+  if (border.filter(index => distance(index) <= tolerance).length < border.length * 0.85) {
+    return 'has a background that could not be removed (a photo, or a checked pattern drawn into the picture). Use a PNG with a see-through background';
+  }
+  const removed = new Uint8Array(w * h);
+  const stack = [];
+  for (const index of border) {
+    if (!removed[index] && distance(index) <= tolerance) { removed[index] = 1; stack.push(index); }
+  }
+  let count = 0;
+  while (stack.length) {
+    const index = stack.pop();
+    px[index * 4 + 3] = 0;
+    count++;
+    const x = index % w;
+    for (const next of [x > 0 ? index - 1 : -1, x < w - 1 ? index + 1 : -1, index - w, index + w]) {
+      if (next >= 0 && next < w * h && !removed[next] && distance(next) <= tolerance) { removed[next] = 1; stack.push(next); }
+    }
+  }
+  if (count > w * h * 0.97) return 'is almost all one colour, so nothing is left once its background is taken away';
+  // Softens the edge: pixels next to the removed background that are close to its colour become partly see-through.
+  for (let index = 0; index < w * h; index++) {
+    if (removed[index]) continue;
+    const x = index % w;
+    const touches = (x > 0 && removed[index - 1]) || (x < w - 1 && removed[index + 1]) || removed[index - w] || removed[index + w];
+    const gap = touches ? distance(index) : Infinity;
+    if (gap < 90) px[index * 4 + 3] = Math.round(px[index * 4 + 3] * Math.min(1, Math.max(0.15, (gap - tolerance) / 50)));
+  }
+  return '';
+}
+const canvasBlob = canvas => new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('could not be saved as a PNG')), 'image/png'));
+// Returns { blob, w, h, removed (a plain background was taken away), small (under 400 pixels long) }.
+async function prepareElement(file) {
+  const extension = file.name.split('.').pop().toLowerCase();
+  if (!elementExtensions.includes(extension)) throw new Error('is not a PNG, SVG, WebP or JPG file');
+  if (file.size > maxElementBytes) throw new Error(`is ${fileSize(file.size)}; the most is 20 MB`);
+  const svg = extension === 'svg';
+  const url = svg ? await svgUrl(file) : URL.createObjectURL(file);
+  let image;
+  try { image = await loadImage(url); } finally { URL.revokeObjectURL(url); }
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error('has no size this page can read');
+  const scale = Math.min(1, maxElementSide / Math.max(image.naturalWidth, image.naturalHeight));
+  const w = Math.max(1, Math.round(image.naturalWidth * scale));
+  const h = Math.max(1, Math.round(image.naturalHeight * scale));
+  const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0, w, h);
+  let pixels;
+  try { pixels = ctx.getImageData(0, 0, w, h); } catch { throw new Error('could not be read by this browser. Try it as a PNG file'); }
+  const px = pixels.data;
+  let seeThrough = false;
+  for (let index = 3; index < px.length; index += 4) if (px[index] < 250) { seeThrough = true; break; }
+  let removed = false;
+  if (!seeThrough) {
+    const problem = removePlainBackground(pixels);
+    if (problem) throw new Error(problem);
+    ctx.putImageData(pixels, 0, 0);
+    removed = true;
+  }
+  // Cuts off the see-through edges, so the element's size is the size of what can be seen.
+  let [left, right, top, bottom] = [w, -1, h, -1];
+  for (let y = 0; y < h; y++) {
+    const row = y * w * 4;
+    for (let x = 0; x < w; x++) {
+      if (px[row + x * 4 + 3] <= 12) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      bottom = y;
+    }
+  }
+  if (right < 0) throw new Error('is completely see-through');
+  const pad = 2;
+  let out = Object.assign(document.createElement('canvas'), { width: right - left + 1 + 2 * pad, height: bottom - top + 1 + 2 * pad });
+  out.getContext('2d').drawImage(canvas, left, top, right - left + 1, bottom - top + 1, pad, pad, right - left + 1, bottom - top + 1);
+  let blob = await canvasBlob(out);
+  for (let tries = 0; blob.size > 6 * 1024 * 1024 && tries < 4; tries++) {
+    const smaller = Object.assign(document.createElement('canvas'), { width: Math.round(out.width * 0.75), height: Math.round(out.height * 0.75) });
+    const smallerCtx = smaller.getContext('2d');
+    smallerCtx.imageSmoothingQuality = 'high';
+    smallerCtx.drawImage(out, 0, 0, smaller.width, smaller.height);
+    out = smaller;
+    blob = await canvasBlob(out);
+  }
+  return { blob, w: out.width, h: out.height, removed, small: Math.max(out.width, out.height) < 400 };
+}
+// How the system will first use a new element: from its size, its shape and words in its file name.
+function suggestRole(name, w, h) {
+  const long = Math.max(w, h);
+  const ratio = w / h;
+  if (long < 260 || /confetti|sparkle|glitter|star|\bdots?\b|snow|petal|lea(f|ves)|spark|bokeh|twinkle/i.test(name)) return 'sprinkle';
+  if (/people|person|friend|family|couple|girl|boy|wom[ae]n|\bm[ae]n\b|kid|child|scene|undraw|peep|doodle|hug/i.test(name)) return 'hero';
+  if (long >= 600 && (ratio > 1.7 || ratio < 0.6)) return 'hero';
+  return 'sticker';
+}
+
+// ---------- Campaigns: where everything goes (copied from generator/campaign-layout.mjs) ----------
+// ---- campaign layout: start. The dashboard (index.html) has an exact copy of this part: change both. ----
+// [font, ascent, top, desc, boost]: where the font's baseline sits (ascent), how far its letters reach above and
+// below the baseline (top, desc), all per pixel of font size, measured with GDI+. Boost makes fonts with small
+// letters (Gabriola) as big to the eye as the others.
+const campaignFontList = [
+  ['Georgia', 0.917, 0.76, 0.22, 1],
+  ['Segoe UI', 1.079, 0.75, 0.24, 1],
+  ['Trebuchet MS', 0.939, 0.74, 0.21, 1],
+  ['Impact', 1.009, 0.8, 0.11, 1],
+  ['Palatino Linotype', 1.05, 0.73, 0.28, 1],
+  ['Verdana', 1.005, 0.76, 0.21, 1],
+  ['Segoe Script', 1.089, 0.8, 0.24, 1],
+  ['Ink Free', 0.91, 0.83, 0.33, 1.08],
+  ['Gabriola', 0.684, 0.67, 0.26, 1.3],
+];
+const campaignFrames = {
+  // header: where the logo row starts. top and bottom: where the text may go (Stories and Reels keep clear of
+  // Instagram's buttons at the top and bottom of the screen).
+  post: { width: 1080, height: 1350, header: 60, top: 196, bottom: 1290 },
+  story: { width: 1080, height: 1920, header: 200, top: 330, bottom: 1560 },
+};
+const campaignElementSizes = { small: 0.8, normal: 1, big: 1.2 };
+
+function campaignHex(color) {
+  return [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16));
+}
+function campaignMix(a, b, t) {
+  const [x, y] = [campaignHex(a), campaignHex(b)];
+  return '#' + x.map((value, index) => Math.round(value + (y[index] - value) * t).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function campaignLuminance(color) {
+  const [r, g, b] = campaignHex(color).map(value => {
+    const channel = value / 255;
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function campaignContrast(a, b) {
+  const [light, dark] = [campaignLuminance(a), campaignLuminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+function campaignHash(text) {
+  let hash = 2166136261;
+  for (const char of String(text)) {
+    hash ^= char.codePointAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+// A repeatable random number source (0 to 1).
+function campaignRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6D2B79F5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function campaignOverlap(a, b, gap) {
+  return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+}
+// An element's size from the area it should cover, so tall, wide and square pictures look equally big.
+// It never gets wider than maxW or taller than maxH.
+function campaignArea(element, area, maxW, maxH) {
+  const ratio = element.w / element.h;
+  const scale = campaignElementSizes[element.size] ?? 1;
+  const w = Math.sqrt(area * ratio) * scale;
+  const h = w / ratio;
+  const fit = Math.min(1, maxW / w, maxH / h);
+  return [w * fit, h * fit];
+}
+// A text for the painter: the font's measurements go with it.
+function campaignItem(text, font, bold, size, color, before = 0) {
+  const info = campaignFontList.find(entry => entry[0] === font) ?? campaignFontList[0];
+  const [, ascent, top, desc, boost] = info;
+  return { text, font: info[0], bold, size: Math.round(size * boost), color, ascent, top, desc, line: Math.round((top + desc) * 1.2 * 1000) / 1000, before };
+}
+// The colours of a campaign picture, worked out from its theme. The quote card is light, so its text is the
+// darkest theme colour (or a deep purple when that is not dark enough to read).
+function campaignColours(theme) {
+  const box = campaignMix('#FFFFFF', theme.accent, 0.1);
+  const darkest = [theme.bottom, theme.top, theme.text].sort((a, b) => campaignLuminance(a) - campaignLuminance(b))[0];
+  const boxInk = campaignContrast(darkest, box) >= 4.5 ? darkest : '#24183A';
+  const boxAccent = campaignContrast(theme.accent, box) >= 3 ? theme.accent : campaignContrast(theme.top, box) >= 3 ? theme.top : boxInk;
+  return {
+    box, boxInk, boxAccent, boxHook: campaignMix(boxInk, box, 0.28),
+    hook: campaignMix(theme.text, theme.bottom, 0.15), shadow: campaignMix(theme.bottom, '#000000', 0.6),
+  };
+}
+
+// The layout and the elements for one post. turn counts up from post to post (the post's variant), so the
+// layouts and the elements take turns. An element is { file, w, h, role: hero|sticker|sprinkle, size, enabled }.
+// Stickers stand in for a missing big picture and the other way round; sprinkles are only ever sprinkled.
+function campaignPicks(campaign, turn) {
+  const count = Math.abs(Math.trunc(Number(turn) || 0));
+  const usable = campaign.elements.filter(element => element.enabled !== false && element.w > 0 && element.h > 0);
+  const heroes = usable.filter(element => element.role === 'hero');
+  const stickers = usable.filter(element => element.role === 'sticker');
+  const sprinkles = usable.filter(element => element.role === 'sprinkle');
+  const big = heroes.length ? heroes : stickers;
+  const small = stickers.length ? stickers : heroes;
+  const allowed = ['hero', 'card', 'frame'].filter(layout => campaign.layouts[layout]);
+  let options = allowed.filter(layout => layout !== 'hero' || big.length);
+  if (!options.length) options = ['card'];
+  const layout = options[count % options.length];
+  const round = Math.floor(count / options.length);
+  const hero = layout === 'hero' ? big[round % big.length] : null;
+  const turned = (list, start) => list.map((_, index) => list[(start + index) % list.length]);
+  const stickerCount = layout === 'frame' ? 3 : layout === 'card' ? 2 : 0;
+  return {
+    layout, hero,
+    stickers: turned(small, round).filter(element => element !== hero).slice(0, stickerCount),
+    sprinkles: turned(sprinkles, count).slice(0, 2),
+    seed: (campaignHash(campaign.id) ^ Math.imul(count + 1, 2654435761)) >>> 0,
+  };
+}
+
+// The picture for one screen, as a list of things to paint in order. kind: post (4:5), story or reel (9:16).
+// screen: { headline, lines, accent (the index of the line in the accent colour, or -1), hook, last }.
+// last (the end of a Reel) is { brand, website }. Elements are placed first and never depend on the text, so
+// every screen of a Reel has them in the same places; the texts are then fitted into boxes they never cover.
+function campaignOps({ kind, picks, campaign, brand, screen }) {
+  const story = kind !== 'post';
+  const frame = campaignFrames[story ? 'story' : 'post'];
+  const W = frame.width;
+  const H = frame.height;
+  const theme = campaign.theme;
+  const colours = campaignColours(theme);
+  const random = campaignRandom(picks.seed);
+  const flip = picks.seed % 2 === 1;
+  const reserved = [];
+  const elements = [];
+  const texts = [];
+  const sizes = story
+    ? { headline: 150, line: 100, alone: 118, hook: 46, card: 86, cardAlone: 96, cardHook: 42, brand: 128, website: 50, space: 30, hookSpace: 44 }
+    : { headline: 130, line: 86, alone: 104, hook: 40, card: 72, cardAlone: 82, cardHook: 36, brand: 112, website: 44, space: 24, hookSpace: 34 };
+  const font = (text, size, color, before, headline = false) => campaignItem(text, headline ? campaign.headlineFont : campaign.textFont,
+    headline ? campaign.headlineBold : campaign.textBold, size, color, before);
+  const shadow = { color: colours.shadow, alpha: 0.34, blur: story ? 26 : 22, dy: story ? 16 : 13 };
+
+  // The logo and the brand name, top left.
+  const header = [{ op: 'logo', x: 64, y: frame.header, size: 60 }];
+  if (brand) {
+    header.push({ op: 'text', x: 142, y: frame.header, w: 620, h: 60, align: 'left', valign: 'middle',
+      items: [campaignItem(brand, campaign.textFont, true, 34, theme.text)] });
+  }
+  reserved.push({ x: 44, y: frame.header - 20, w: brand ? 110 + Math.min(620, brand.length * 22) : 100, h: 100 });
+
+  // The texts of this screen: in the card (dark on light) or on the background.
+  const words = (inCard, headed) => {
+    const items = [];
+    if (screen.last) {
+      if (screen.last.brand) items.push(font(screen.last.brand, sizes.brand, inCard ? colours.boxInk : theme.text, 0, false));
+      items.push(font(screen.last.website, sizes.website, inCard ? colours.boxAccent : theme.accent, items.length ? sizes.space : 0));
+      return items.map(item => ({ ...item, bold: true }));
+    }
+    const lineSize = inCard ? (headed ? sizes.card : sizes.cardAlone) : (headed ? sizes.line : sizes.alone);
+    (screen.lines ?? []).forEach((line, index) => {
+      if (!line) return;
+      const accent = index === screen.accent;
+      items.push(font(line, lineSize, accent ? (inCard ? colours.boxAccent : theme.accent) : (inCard ? colours.boxInk : theme.text)));
+    });
+    if (screen.hook) items.push(font(screen.hook, inCard ? sizes.cardHook : sizes.hook, inCard ? colours.boxHook : colours.hook, sizes.hookSpace));
+    return items;
+  };
+  const headlineItem = () => font(screen.headline, sizes.headline, theme.text, 0, true);
+  // The headline on top, with a little space before the texts under it.
+  const withHeadline = items => screen.headline
+    ? [headlineItem(), ...items.map((item, index) => index === 0 ? { ...item, before: Math.max(item.before, sizes.space) } : item)]
+    : items;
+
+  if (picks.layout === 'hero' && picks.hero) {
+    // One big picture: beside the text when it is tall (a person), under the text when it is wide or square.
+    const element = picks.hero;
+    const ratio = element.w / element.h;
+    const scale = Math.min(1, campaignElementSizes[element.size] ?? 1);
+    const bottom = story ? 1760 : H - 30;
+    let rect;
+    let box;
+    let align;
+    if (ratio < 0.8) {
+      const zone = { x: W * 0.46, y: frame.top - 50, w: W * 0.54 - 36, h: bottom - (frame.top - 50) };
+      let h = zone.h * scale;
+      let w = h * ratio;
+      if (w > zone.w) { w = zone.w; h = w / ratio; }
+      rect = { x: zone.x + zone.w - w, y: bottom - h, w, h };
+      box = { x: 64, y: frame.top, w: Math.max(W * 0.46, rect.x - 28) - 64, h: frame.bottom - frame.top };
+      align = 'left';
+    } else {
+      const top = story ? 1040 : 690;
+      let w = (W - 120) * scale;
+      let h = w / ratio;
+      if (h > (bottom - top) * scale) { h = (bottom - top) * scale; w = h * ratio; }
+      rect = { x: (W - w) / 2, y: bottom - h, w, h };
+      box = { x: 64, y: frame.top, w: W - 128, h: rect.y - 34 - frame.top };
+      align = 'center';
+    }
+    elements.push({ op: 'image', src: element.file, ...rect, rotate: 0, alpha: 1, shadow });
+    reserved.push(rect);
+    texts.push({ op: 'text', ...box, align, valign: 'middle', items: withHeadline(words(false, !!screen.headline)) });
+    reserved.push(box);
+  } else if (picks.layout === 'frame') {
+    // The text in the middle, stickers in the corners around it.
+    const box = { x: 110, y: frame.top + (story ? 30 : 20), w: W - 220, h: (story ? 1440 : 1000) - frame.top - (story ? 30 : 20) };
+    const floor = H - (story ? 150 : 50);
+    const room = floor - (box.y + box.h) - 16;
+    const area = story ? 260 * 260 : 230 * 230;
+    const slots = [
+      (w, h) => ({ x: W - 50 - w, y: floor - h, rotate: flip ? -6 : 6 }),
+      (w, h) => ({ x: 50, y: floor - h, rotate: flip ? 6 : -6 }),
+      (w, h) => ({ x: W - 50 - w, y: frame.header - 20, rotate: flip ? -8 : 8 }),
+    ];
+    picks.stickers.forEach((element, index) => {
+      const [w, h] = index < 2 ? campaignArea(element, area, 320, room) : campaignArea(element, area * 0.45, 260, box.y - (frame.header - 20) - 16);
+      const { x, y, rotate } = slots[index](w, h);
+      elements.push({ op: 'image', src: element.file, x, y, w, h, rotate, alpha: 1, shadow });
+      reserved.push({ x, y, w, h });
+    });
+    texts.push({ op: 'text', ...box, align: 'center', valign: 'middle', items: withHeadline(words(false, !!screen.headline)) });
+    reserved.push(box);
+  } else {
+    // The card: the text on a light card, the headline above it, stickers on its corners. A Reel keeps the
+    // headline's room on every screen, so the card stays in one place from screen to screen.
+    const title = screen.headline || kind === 'reel' ? { x: 64, y: frame.top, w: W - 128, h: story ? 230 : 160 } : null;
+    const areaTop = title ? title.y + title.h + (story ? 30 : 24) : frame.top + 20;
+    const areaBottom = frame.bottom - (story ? 10 : 40);
+    const boxH = Math.min(areaBottom - areaTop, story ? 820 : 640);
+    const box = { x: 100, y: Math.round(areaTop + (areaBottom - areaTop - boxH) / 2), w: W - 200, h: boxH };
+    const tilt = [-2, -1, 1, 2][picks.seed % 4];
+    const area = story ? 240 * 240 : 210 * 210;
+    const placed = picks.stickers.map((element, index) => {
+      const [w, h] = campaignArea(element, area, story ? 300 : 260, story ? 300 : 260);
+      const spot = index === 0
+        ? { x: box.x + box.w - w * 0.62, y: Math.max(box.y - h * 0.5, title ? title.y + title.h + 6 : 24), rotate: flip ? -8 : 8 }
+        : { x: box.x - w * 0.38, y: box.y + box.h - h * 0.5, rotate: flip ? 7 : -7 };
+      const x = Math.min(W - 16 - w, Math.max(16, spot.x));
+      return { element, x, y: spot.y, w, h, rotate: spot.rotate };
+    });
+    const inner = { x: 70, y: placed.length ? 112 : 70, w: box.w - 140, h: 0 };
+    inner.h = box.h - inner.y - (placed.length > 1 ? 112 : 70);
+    texts.push({ op: 'card', ...box, radius: 56, color: colours.box, alpha: 0.95, rotate: tilt, shadow,
+      inner, align: 'center', valign: 'middle', items: words(true, !!screen.headline) });
+    reserved.push({ x: box.x - 20, y: box.y - 20, w: box.w + 40, h: box.h + 40 });
+    for (const sticker of placed) {
+      texts.push({ op: 'image', src: sticker.element.file, x: sticker.x, y: sticker.y, w: sticker.w, h: sticker.h, rotate: sticker.rotate, alpha: 1, shadow });
+      reserved.push({ x: sticker.x, y: sticker.y, w: sticker.w, h: sticker.h });
+    }
+    if (title) {
+      if (screen.headline) texts.unshift({ op: 'text', ...title, align: 'center', valign: 'middle', items: [headlineItem()] });
+      reserved.push(title);
+    }
+  }
+
+  // Small elements sprinkled in the free space, never on the text or the other elements.
+  const sprinkles = [];
+  if (picks.sprinkles.length) {
+    const count = picks.layout === 'hero' ? (story ? 6 : 5) : (story ? 9 : 7);
+    const base = story ? 78 : 68;
+    const placed = [];
+    for (let index = 0; index < count; index++) {
+      const element = picks.sprinkles[index % picks.sprinkles.length];
+      const [w, h] = campaignArea(element, (base * (0.75 + 0.55 * random())) ** 2, 130, 130);
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const rect = { x: 20 + random() * (W - 40 - w), y: 20 + random() * (H - 40 - h), w, h };
+        if (reserved.some(area => campaignOverlap(rect, area, 14)) || placed.some(area => campaignOverlap(rect, area, 26))) continue;
+        placed.push(rect);
+        sprinkles.push({ op: 'image', src: element.file, ...rect, rotate: Math.round((random() * 2 - 1) * 24), alpha: 0.95, shadow: null });
+        break;
+      }
+    }
+  }
+
+  const round = op => Object.fromEntries(Object.entries(op).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value * 10) / 10 : value]));
+  return {
+    width: W, height: H,
+    ops: [
+      { op: 'background', from: theme.top, to: theme.bottom, angle: 70 },
+      { op: 'glow', x: flip ? W * 0.15 : W * 0.85, y: H * 0.08, r: W * 0.62, color: theme.accent, alpha: 0.26 },
+      { op: 'glow', x: flip ? W * 0.9 : W * 0.1, y: H * 0.94, r: W * 0.55, color: campaignMix(theme.top, '#FFFFFF', 0.35), alpha: 0.18 },
+      ...sprinkles, ...elements, ...texts, ...header,
+    ].map(round),
+  };
+}
+// ---- campaign layout: end ----
+
+// ---------- Campaigns: painting the previews ----------
+// Paints what campaignOps works out, the way render-campaign.ps1 does: the same text fitting (one scale for all
+// the texts of a box, lines kept whole down to 60%, then wrapped between words down to 30%) and the same baselines.
+const campaignFontCss = {
+  ...Object.fromEntries(templateFonts.map(([id, , css]) => [id, css])),
+  'Segoe Script': '"Segoe Script", "Brush Script MT", cursive',
+  'Ink Free': '"Ink Free", "Comic Sans MS", cursive',
+  Gabriola: 'Gabriola, Georgia, serif',
+};
+const campaignFontNames = {
+  ...Object.fromEntries(templateFonts.map(([id, label]) => [id, label])),
+  'Segoe Script': 'Segoe Script (handwriting)', 'Ink Free': 'Ink Free (marker pen)', Gabriola: 'Gabriola (festive script)',
+};
+const scriptFonts = ['Segoe Script', 'Ink Free', 'Gabriola'];
+function campaignCssFont(item, size) {
+  return `${item.bold ? '700' : '400'} ${size}px ${campaignFontCss[item.font] ?? 'Georgia, serif'}`;
+}
+function campaignGreedy(ctx, words, limit) {
+  const rows = [];
+  let row = '';
+  for (const word of words) {
+    const next = row ? row + ' ' + word : word;
+    if (row && ctx.measureText(next).width > limit) {
+      rows.push(row);
+      row = word;
+    } else row = next;
+  }
+  if (row) rows.push(row);
+  return rows;
+}
+function campaignTextRows(ctx, text, limit, wrap, balance) {
+  const all = [];
+  for (const paragraph of String(text).split('\n')) {
+    const words = paragraph.split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    if (!wrap) {
+      all.push(words.join(' '));
+      continue;
+    }
+    let rows = campaignGreedy(ctx, words, limit);
+    if (balance && rows.length > 1) {
+      let low = Math.max(...words.map(word => ctx.measureText(word).width));
+      let high = limit;
+      for (let step = 0; step < 12; step++) {
+        const middle = (low + high) / 2;
+        if (campaignGreedy(ctx, words, middle).length <= rows.length) high = middle;
+        else low = middle;
+      }
+      rows = campaignGreedy(ctx, words, high);
+    }
+    all.push(...rows);
+  }
+  return all;
+}
+function campaignMeasureTexts(ctx, items, boxWidth, scale, wrap, force) {
+  const parts = [];
+  let total = 0;
+  for (const item of items) {
+    const size = Math.max(14, Math.floor(item.size * scale));
+    ctx.font = campaignCssFont(item, size);
+    const rows = campaignTextRows(ctx, item.text, boxWidth, wrap, false);
+    if (!force) {
+      const pieces = wrap ? String(item.text).split(/\s+/).filter(Boolean) : rows;
+      if (pieces.some(piece => ctx.measureText(piece).width > boxWidth)) return null;
+    }
+    if (parts.length) total += item.before * scale;
+    total += rows.length * item.line * size;
+    parts.push({ item, size, rows });
+  }
+  return { height: total, scale, wrap, parts };
+}
+function campaignFitTexts(ctx, items, width, height) {
+  for (const wrap of [false, true]) {
+    const lowest = wrap ? 0.3 : 0.6;
+    for (let step = 0; 1 - 0.04 * step >= lowest - 1e-9; step++) {
+      const result = campaignMeasureTexts(ctx, items, width, 1 - 0.04 * step, wrap, false);
+      if (result && result.height <= height) return result;
+    }
+  }
+  return campaignMeasureTexts(ctx, items, width, 0.3, true, true);
+}
+function campaignPaintText(ctx, op, x, y, w, h) {
+  const items = (op.items ?? []).filter(item => item.text);
+  if (!items.length) return;
+  const fit = campaignFitTexts(ctx, items, w, h);
+  let cursor = op.valign === 'top' ? y : op.valign === 'bottom' ? y + h - fit.height : y + (h - fit.height) / 2;
+  fit.parts.forEach(({ item, size, rows }, index) => {
+    if (index) cursor += item.before * fit.scale;
+    ctx.font = campaignCssFont(item, size);
+    Object.assign(ctx, { fillStyle: item.color, textAlign: 'left', textBaseline: 'alphabetic' });
+    for (const row of fit.wrap ? campaignTextRows(ctx, item.text, w, true, true) : rows) {
+      const baseline = cursor + (item.top + (item.line - item.top - item.desc) / 2) * size;
+      const width = ctx.measureText(row).width;
+      ctx.fillText(row, op.align === 'left' ? x : op.align === 'right' ? x + w - width : x + (w - width) / 2, baseline);
+      cursor += item.line * size;
+    }
+  });
+}
+// A picture, turned around its centre, with a soft shadow. Canvas shadows are in screen pixels, hence unit.
+function campaignPaintImage(ctx, op, picture, unit) {
+  if (!picture) return;
+  ctx.save();
+  ctx.translate(op.x + op.w / 2, op.y + op.h / 2);
+  if (op.rotate) ctx.rotate(op.rotate * Math.PI / 180);
+  if (op.shadow) Object.assign(ctx, { shadowColor: rgba(op.shadow.color, op.shadow.alpha), shadowBlur: op.shadow.blur * unit, shadowOffsetY: op.shadow.dy * unit });
+  ctx.globalAlpha = op.alpha ?? 1;
+  ctx.drawImage(picture, -op.w / 2, -op.h / 2, op.w, op.h);
+  ctx.restore();
+}
+function campaignPaintCard(ctx, op) {
+  ctx.save();
+  ctx.translate(op.x + op.w / 2, op.y + op.h / 2);
+  if (op.rotate) ctx.rotate(op.rotate * Math.PI / 180);
+  if (op.shadow) {
+    for (let layer = 10; layer >= 1; layer--) {
+      const grow = layer * op.shadow.blur / 10;
+      fillRounded(ctx, rgba(op.shadow.color, op.shadow.alpha / 10), -op.w / 2 - grow, -op.h / 2 - grow + op.shadow.dy, op.w + 2 * grow, op.h + 2 * grow, op.radius + grow);
+    }
+  }
+  fillRounded(ctx, rgba(op.color, op.alpha), -op.w / 2, -op.h / 2, op.w, op.h, op.radius);
+  campaignPaintText(ctx, op, -op.w / 2 + op.inner.x, -op.h / 2 + op.inner.y, op.inner.w, op.inner.h);
+  ctx.restore();
+}
+// The elements' pictures, loaded once while the page is open.
+const elementPictures = new Map(); // file → promise of the loaded picture
+const elementLoaded = new Map(); // file → the loaded picture
+function elementPicture(file) {
+  if (!elementPictures.has(file)) {
+    const pending = repoFileUrl(file).then(loadImage).then(image => { elementLoaded.set(file, image); return image; });
+    elementPictures.set(file, pending);
+    pending.catch(() => elementPictures.delete(file));
+  }
+  return elementPictures.get(file);
+}
+// One campaign picture as a canvas, width screen pixels wide. It is painted again once its elements are loaded.
+function campaignCanvas(kind, campaign, turn, screen, width) {
+  const picks = campaignPicks(campaign, turn);
+  const { width: W, height: H, ops } = campaignOps({ kind, picks, campaign, brand: app.settings.systemDesign.brand, screen });
+  const ratio = Math.min(3, window.devicePixelRatio || 1);
+  const canvas = el('canvas', { width: Math.round(width * ratio), height: Math.round(width * H / W * ratio), style: `width:${width}px` });
+  const paint = () => {
+    const ctx = canvas.getContext('2d');
+    const unit = canvas.width / W;
+    ctx.setTransform(unit, 0, 0, unit, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    for (const op of ops) {
+      if (op.op === 'background') {
+        ctx.fillStyle = angleGradient(ctx, 0, 0, W, H, op.angle, op.from, op.to);
+        ctx.fillRect(0, 0, W, H);
+      } else if (op.op === 'glow') {
+        const glow = ctx.createRadialGradient(op.x, op.y, 0, op.x, op.y, op.r);
+        glow.addColorStop(0, rgba(op.color, op.alpha));
+        glow.addColorStop(1, rgba(op.color, 0));
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(op.x, op.y, op.r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (op.op === 'image') campaignPaintImage(ctx, op, elementLoaded.get(op.src), unit);
+      else if (op.op === 'logo') {
+        if (designLogo) ctx.drawImage(designLogo, op.x, op.y, op.size, op.size);
+        else fillRounded(ctx, 'rgba(255,255,255,0.35)', op.x, op.y, op.size, op.size, op.size * 0.22);
+      } else if (op.op === 'text') campaignPaintText(ctx, op, op.x, op.y, op.w, op.h);
+      else if (op.op === 'card') campaignPaintCard(ctx, op);
+    }
+  };
+  paint();
+  if (!designLogo) loadDesignLogo(() => { if (canvas.isConnected) paint(); });
+  const missing = [...new Set(ops.filter(op => op.src && !elementLoaded.has(op.src)).map(op => op.src))];
+  if (missing.length) Promise.allSettled(missing.map(elementPicture)).then(() => { if (canvas.isConnected) paint(); });
+  return canvas;
+}
+// Previews of a campaign: a Post in each layout it uses, then a Story and the first screen of a Reel.
+// turn moves on to the next round, so other elements take their turn.
+function campaignPreviewNodes(campaign, turn = 0, width = 150, more = true) {
+  const sample = designSamples.short;
+  const screen = { headline: campaign.headline, lines: sample.lines, accent: 1, hook: sample.hook };
+  const figure = (title, canvas) => {
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'Preview: ' + title);
+    return el('figure', {}, canvas, el('figcaption', {}, title));
+  };
+  const nodes = [];
+  const shown = new Set();
+  for (let step = 0; step < 3; step++) {
+    const layout = campaignPicks(campaign, turn + step).layout;
+    if (shown.has(layout)) continue;
+    shown.add(layout);
+    nodes.push(figure('Post · ' + campaignLayoutInfo[layout][0], campaignCanvas('post', campaign, turn + step, screen, width)));
+  }
+  if (more) {
+    nodes.push(figure('Story', campaignCanvas('story', campaign, turn, screen, width)));
+    nodes.push(figure('Reel · first screen', campaignCanvas('reel', campaign, turn + 1, { ...screen, accent: -1, hook: '' }, width)));
+  }
+  return nodes;
+}
+
+// ---------- Campaigns: the page ----------
+// A campaign (a festival, a season, a launch) has dates, colours, fonts, a headline, a topic for Groq and its own
+// elements: drawings and cartoons with a see-through background, stored in campaigns/<campaign id>/. On its dates its
+// posts are made in its design; the system picks each post's layout and places and sizes the elements itself
+// (generator/campaigns.mjs and campaign-layout.mjs, which the block above is copied from). The same limits too.
+const maxCampaigns = 20;
+const maxCampaignElements = 40;
+const campaignLimits = { name: 40, headline: 40, brief: 600, element: 60 };
+const campaignTypeNames = [['post', 'Posts'], ['story', 'Stories'], ['reel', 'Reels']];
+const campaignLayoutInfo = {
+  hero: ['Big picture', 'one big element beside or under the text'],
+  card: ['Card', 'the text on a light card, stickers on its corners'],
+  frame: ['Frame', 'the text in the middle, stickers around it'],
+};
+const elementRoles = [['hero', 'Big picture'], ['sticker', 'Sticker'], ['sprinkle', 'Sprinkle']];
+const elementSizeNames = [['small', 'Smaller'], ['normal', 'Normal size'], ['big', 'Bigger']];
+const campaignPresets = [
+  { name: 'Purple night', theme: { top: '#513487', bottom: '#21143C', text: '#FFF7F8', accent: '#F7BED3' } },
+  { name: 'Festival gold', theme: { top: '#4B1D6E', bottom: '#1B0A2E', text: '#FFF4E0', accent: '#FFC857' } },
+  { name: 'Lavender', theme: { top: '#9D85E6', bottom: '#4A3192', text: '#FFFFFF', accent: '#FFE08A' } },
+  { name: 'Christmas', theme: { top: '#1F5E3B', bottom: '#0D2A1B', text: '#FFFFFF', accent: '#FF8A8A' } },
+  { name: 'Winter', theme: { top: '#5D8BD8', bottom: '#1D2F66', text: '#FFFFFF', accent: '#BFE3FF' } },
+  { name: 'Blush', theme: { top: '#FCE4EC', bottom: '#E3C8F2', text: '#3B1F4F', accent: '#B0407A' } },
+];
+// settings.json's campaigns as generator/campaigns.mjs reads them: what cannot be used gets the default.
+function normalizeCampaigns(raw) {
+  const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) ? value : '';
+  const text = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
+  const font = (value, fallback) => campaignFontList.some(([name]) => name === value) ? value : fallback;
+  const flags = (value, keys) => {
+    const result = Object.fromEntries(keys.map(key => [key, value?.[key] !== false]));
+    return Object.values(result).some(Boolean) ? result : Object.fromEntries(keys.map(key => [key, true]));
+  };
+  const colours = ['top', 'bottom', 'text', 'accent'];
+  return (Array.isArray(raw) ? raw : []).filter(item => typeof item?.id === 'string' && /^[a-z0-9-]{1,40}$/.test(item.id)).map(item => ({
+    id: item.id, name: text(item.name, campaignLimits.name), enabled: item.enabled !== false,
+    start: date(item.start), end: date(item.end),
+    headline: text(item.headline, campaignLimits.headline), brief: text(item.brief, campaignLimits.brief),
+    theme: colours.every(key => hex(item.theme?.[key])) ? Object.fromEntries(colours.map(key => [key, item.theme[key].toUpperCase()])) : { ...campaignPresets[0].theme },
+    headlineFont: font(item.headlineFont, 'Georgia'), headlineBold: item.headlineBold === true,
+    textFont: font(item.textFont, 'Segoe UI'), textBold: item.textBold !== false,
+    types: Object.fromEntries(campaignTypeNames.map(([key]) => [key, item.types?.[key] !== false])),
+    layouts: flags(item.layouts, Object.keys(campaignLayoutInfo)), keepTemplates: item.keepTemplates === true,
+    elements: (Array.isArray(item.elements) ? item.elements : []).filter(element => typeof element?.id === 'string' && typeof element.file === 'string')
+      .map(element => ({
+        id: element.id, name: text(element.name, campaignLimits.element) || element.id, file: element.file,
+        role: elementRoles.some(([id]) => id === element.role) ? element.role : 'sticker',
+        size: elementSizeNames.some(([id]) => id === element.size) ? element.size : 'normal',
+        enabled: element.enabled !== false, w: Number(element.w) > 0 ? Number(element.w) : 0, h: Number(element.h) > 0 ? Number(element.h) : 0,
+      })),
+  }));
+}
+// What the editor changes: everything but the elements and the on/off switch, which are saved straight away.
+function campaignOf(campaign) {
+  const { elements, enabled, ...draft } = clone(campaign);
+  return draft;
+}
+const campaignToday = () => partsIn(Date.now(), zone()).date;
+function campaignAddDays(date, days) {
+  return new Date(Date.parse(date + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
+}
+function campaignDate(date) {
+  if (!date) return '?';
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(Date.parse(date + 'T12:00:00Z'));
+}
+function campaignStatus(campaign) {
+  const now = campaignToday();
+  if (!campaign.start || !campaign.end) return ['bad', 'Needs dates'];
+  if (now > campaign.end) return ['muted', 'Ended'];
+  if (!campaign.enabled) return ['muted', 'Switched off'];
+  if (now >= campaign.start) return ['good', 'Running now'];
+  const days = Math.round((Date.parse(campaign.start) - Date.parse(now)) / 86_400_000);
+  return ['wait', days === 1 ? 'Starts tomorrow' : `Starts in ${days} days`];
+}
+// The campaign the engine uses for a type of post on a date (generator/campaigns.mjs campaignFor).
+function campaignOn(date, type) {
+  let chosen = null;
+  for (const campaign of app.settings.campaigns) {
+    if (!campaign.enabled || !campaign.types[type] || !campaign.start || date < campaign.start || date > campaign.end) continue;
+    if (!chosen || campaign.start >= chosen.start) chosen = campaign;
+  }
+  return chosen;
+}
+function campaignErrors(draft) {
+  const errors = [];
+  if (!draft.name.trim()) errors.push('Give the campaign a name.');
+  if (!draft.start || !draft.end) errors.push('Choose its first and last day.');
+  else if (draft.end < draft.start) errors.push('The last day must be on or after the first day.');
+  if (!campaignTypeNames.some(([key]) => draft.types[key])) errors.push('Choose at least one of Posts, Stories and Reels.');
+  if (!Object.keys(campaignLayoutInfo).some(key => draft.layouts[key])) errors.push('Choose at least one layout.');
+  return errors;
+}
+function campaignWarnings(draft, isNew) {
+  const warnings = [];
+  if (draft.end && draft.end < campaignToday()) warnings.push('Its last day has passed, so it makes no more posts. Test posts still work.');
+  if (campaignContrast(draft.theme.text, draft.theme.top) < 3 || campaignContrast(draft.theme.text, draft.theme.bottom) < 3) {
+    warnings.push('The text colour is hard to read on the background. Choose a lighter or darker text colour.');
+  }
+  const campaigns = app.settings.campaigns;
+  const position = isNew ? campaigns.length : campaigns.findIndex(item => item.id === draft.id);
+  for (const [index, other] of campaigns.entries()) {
+    if (other.id === draft.id || !other.enabled || !other.start || !draft.start || !draft.end || other.start > draft.end || draft.start > other.end) continue;
+    if (!campaignTypeNames.some(([key]) => other.types[key] && draft.types[key])) continue;
+    const otherWins = other.start > draft.start || (other.start === draft.start && index > position);
+    warnings.push(`Its dates overlap with “${other.name}” (${campaignDate(other.start)} – ${campaignDate(other.end)}). On the days both are on, ` +
+      `${otherWins ? `“${other.name}”` : 'this campaign'} is used, because it starts later${other.start === draft.start ? ' (or, on the same day, is lower on this page)' : ''}.`);
+  }
+  return warnings;
+}
+// The posts already waiting in Buffer on these dates: they keep their design until they are remade.
+function waitingPostsIn(start, end) {
+  return allPosts().filter(post => Date.parse(post.scheduledAt) > Date.now() && post.date >= start && post.date <= end).length;
+}
+
+function renderCampaigns() {
+  const campaigns = app.settings.campaigns;
+  const editor = app.campaignEditor;
+  const now = campaignToday();
+  const running = campaignTypeNames.map(([type]) => campaignOn(now, type)).filter(Boolean);
+  const runningNames = [...new Set(running.map(campaign => campaign.name))];
+  const order = campaign => [campaignStatus(campaign)[1] === 'Ended' ? 1 : 0, campaign.start || '9999'];
+  const sorted = [...campaigns].sort((a, b) => {
+    const [x, y] = [order(a), order(b)];
+    return x[0] - y[0] || x[1].localeCompare(y[1]);
+  });
+  const intro = el('section', { class: 'card' },
+    el('div', { class: 'row spread' }, el('h2', { style: 'margin:0' }, 'Campaigns'),
+      el('button', { class: 'btn primary', disabled: app.busy || !!editor || campaigns.length >= maxCampaigns, onclick: newCampaign,
+        title: campaigns.length >= maxCampaigns ? `${maxCampaigns} campaigns is the most. Delete an old one first.` : null }, '+ New campaign')),
+    el('p', { class: 'muted', style: 'margin-top:6px' }, 'For a festival, a season or a launch. On the campaign’s dates its posts get its own colours, fonts, headline and elements (cartoons, drawings, stickers), and Groq writes them about its topic. The system picks the layout for each post and places and sizes the elements itself.'),
+    runningNames.length ? el('div', { class: 'banner tone-good' }, `✓ Running now: ${runningNames.join(', ')}.`)
+      : el('div', { class: 'banner tone-muted' }, 'No campaign is running today, so posts use your normal designs.'),
+    el('p', { class: 'hint', style: 'margin-top:8px' }, 'When two campaigns are on the same day, the one that starts later is used. A campaign replaces your templates on its days, unless you tell it to keep them.'),
+    renderElementGuide(),
+  );
+  return el('div', {},
+    intro,
+    editor?.isNew ? renderCampaignEditor() : null,
+    sorted.length ? sorted.map(campaign => editor?.id === campaign.id && !editor.isNew ? renderCampaignEditor() : renderCampaignCard(campaign))
+      : editor ? null : el('section', { class: 'card' }, el('p', { class: 'empty' }, 'No campaigns yet. Press “New campaign” to make the first one.')),
+    renderSamplesCard(),
+  );
+}
+function renderElementGuide() {
+  const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+  return el('details', { class: 'more', style: 'margin-top:10px' },
+    el('summary', {}, 'Where to get free elements'),
+    el('ul', { class: 'hint', style: 'margin:8px 0 0;padding-left:18px' },
+      el('li', {}, el('b', {}, 'Fluent Emoji'), ' by Microsoft (free, MIT licence): ', link('https://github.com/microsoft/fluentui-emoji', 'github.com/microsoft/fluentui-emoji'),
+        '. Open the assets folder, then an emoji, then its Color folder, and download the .svg file. Great stickers and sprinkles.'),
+      el('li', {}, el('b', {}, 'unDraw'), ' (free, no credit needed): ', link('https://undraw.co/illustrations', 'undraw.co'),
+        '. Set the colour at the top to your accent colour, then download an SVG or PNG. People and scenes make good big pictures.'),
+      el('li', {}, el('b', {}, 'Open Peeps'), ' (free for anything, CC0): ', link('https://www.openpeeps.com', 'openpeeps.com'), '. Hand-drawn people.'),
+      el('li', {}, el('b', {}, 'Open Doodles'), ' (free for anything, CC0): ', link('https://www.opendoodles.com', 'opendoodles.com'), '. Sketchy people and scenes.'),
+      el('li', {}, el('b', {}, 'Pixabay'), ' (free, no credit needed): ', link('https://pixabay.com/illustrations/', 'pixabay.com'),
+        '. Choose Illustrations or Vector graphics and download the PNG. Skip anything with logos, brands or real people.')),
+    el('p', { class: 'hint', style: 'margin-top:8px' }, 'Avoid the free files of Freepik, Flaticon and Storyset (they need a credit on every post), Canva elements (only for designs made in Canva) and pictures from Google Images (usually not yours to use).'),
+    el('p', { class: 'hint', style: 'margin-top:4px' }, 'Best files: SVG, or PNG with a see-through background. A plain white or one-colour background is removed for you; photos are not accepted.'),
+  );
+}
+function renderCampaignCard(campaign) {
+  const [tone, label] = campaignStatus(campaign);
+  const on = campaign.elements.filter(element => element.enabled).length;
+  const types = campaignTypeNames.filter(([key]) => campaign.types[key]).map(([, name]) => name).join(', ');
+  const previews = el('div', { class: 'dpreview' });
+  queueMicrotask(() => { if (previews.isConnected) setChildren(previews, campaignPreviewNodes(campaign, 0, 108, false)); });
+  return el('section', { class: 'card', id: 'campaign-' + campaign.id },
+    el('div', { class: 'row spread' },
+      el('div', { class: 'row', style: 'min-width:0' },
+        el('label', { class: 'switch', title: campaign.enabled ? 'Switched on' : 'Switched off' },
+          el('input', { type: 'checkbox', checked: campaign.enabled, disabled: app.busy, 'aria-label': 'Use the campaign ' + campaign.name,
+            onchange: event => setCampaignEnabled(campaign, event.target.checked) }),
+          el('span', { class: 'track' })),
+        el('h2', { style: 'margin:0;overflow-wrap:anywhere' }, campaign.name || 'Campaign'),
+        el('span', { class: 'pill tone-' + tone }, label)),
+      el('div', { class: 'row', style: 'gap:6px' },
+        el('button', { class: 'btn small', disabled: app.busy || !!app.campaignEditor, onclick: () => openCampaignEditor(campaign) }, 'Edit'),
+        el('button', { class: 'btn small', disabled: app.busy, onclick: () => makeCampaignTest(campaign) }, 'Make test posts'),
+        el('button', { class: 'btn small', disabled: app.busy, onclick: () => deleteCampaign(campaign) }, 'Delete'))),
+    el('p', { class: 'small muted', style: 'margin-top:6px' },
+      [`${campaignDate(campaign.start)} – ${campaignDate(campaign.end)}`, types,
+        campaign.elements.length ? `${on} of ${campaign.elements.length} element${campaign.elements.length === 1 ? '' : 's'} on` : 'no elements',
+        campaign.keepTemplates ? 'keeps your templates' : null].filter(Boolean).join(' · ')),
+    campaign.headline ? el('p', { class: 'small', style: 'margin-top:2px' }, 'Headline: ', el('b', {}, campaign.headline)) : null,
+    previews,
+  );
+}
+function newCampaign() {
+  if (unsavedChanges() && !confirm('Leave the campaign you are editing without saving?')) return;
+  const start = campaignToday();
+  const draft = {
+    id: 'c-' + Date.now().toString(36), name: '', start, end: campaignAddDays(start, 7), headline: '', brief: '',
+    theme: { ...campaignPresets[0].theme }, headlineFont: 'Georgia', headlineBold: false, textFont: 'Segoe UI', textBold: true,
+    types: { post: true, story: true, reel: true }, layouts: { hero: true, card: true, frame: true }, keepTemplates: false,
+  };
+  app.campaignEditor = { id: draft.id, isNew: true, original: clone(draft), draft, turn: 0, test: true, remake: true, report: null };
+  render();
+  requestAnimationFrame(() => document.getElementById('campaign-editor')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+}
+function openCampaignEditor(campaign) {
+  if (unsavedChanges() && !confirm('Leave the campaign you are editing without saving?')) return;
+  app.campaignEditor = { id: campaign.id, isNew: false, original: campaignOf(campaign), draft: campaignOf(campaign), turn: 0, test: true, remake: true, report: null };
+  render();
+  requestAnimationFrame(() => document.getElementById('campaign-editor')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+}
+function campaignDirty() {
+  const editor = app.campaignEditor;
+  return !!editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.original);
+}
+function renderCampaignEditor() {
+  const editor = app.campaignEditor;
+  const { draft } = editor;
+  const saved = app.settings.campaigns.find(item => item.id === editor.id);
+  const elements = saved?.elements ?? [];
+  const previews = el('div', { class: 'dpreview' });
+  const errorsNode = el('div', { class: 'errors' });
+  const warningsNode = el('div');
+  const remakeNode = el('span');
+  const saveButton = el('button', { class: 'btn primary' }, editor.isNew ? 'Create campaign' : 'Save');
+  const drawPreviews = () => setChildren(previews, campaignPreviewNodes({ ...draft, enabled: true, elements }, editor.turn, 150));
+  const refresh = () => {
+    drawPreviews();
+    const errors = campaignErrors(draft);
+    setChildren(errorsNode, errors.map(text => el('p', {}, '• ' + text)));
+    setChildren(warningsNode, campaignWarnings(draft, editor.isNew).map(text => el('div', { class: 'banner tone-warn' }, text)));
+    // A new campaign has no elements yet: its waiting posts are remade later, from the elements section.
+    const waiting = editor.isNew || errors.length || app.settings.paused || !saved?.enabled ? 0 : waitingPostsIn(draft.start, draft.end);
+    setChildren(remakeNode, waiting ? el('label', { class: 'row small' },
+      el('input', { type: 'checkbox', checked: editor.remake, onchange: event => { editor.remake = event.target.checked; } }),
+      `Also remake the ${waiting} post${waiting === 1 ? '' : 's'} already waiting in Buffer on these dates`) : null);
+    saveButton.disabled = app.busy || errors.length > 0 || (!editor.isNew && !campaignDirty());
+  };
+  const field = (label, input, hint) => el('label', { class: 'field' }, el('span', {}, label), input, hint ? el('span', { class: 'hint', style: 'font-weight:400' }, hint) : null);
+  const textInput = (key, max, placeholder) => el('input', { type: 'text', value: draft[key], maxlength: max, placeholder,
+    oninput: event => { draft[key] = event.target.value; refresh(); } });
+  const dateInput = key => el('input', { type: 'date', value: draft[key], required: true, onchange: event => { draft[key] = event.target.value; refresh(); } });
+  const toggle = (checked, label, onChange) => el('label', { class: 'switch' },
+    el('input', { type: 'checkbox', checked, onchange: event => { onChange(event.target.checked); refresh(); } }),
+    el('span', { class: 'track' }), el('span', {}, label));
+  const fontSelect = (key, label) => el('select', { 'aria-label': label, onchange: event => { draft[key] = event.target.value; refresh(); } },
+    campaignFontList.map(([id]) => el('option', { value: id, selected: draft[key] === id }, campaignFontNames[id] ?? id)));
+  const colourInputs = {};
+  const colourField = (label, key) => {
+    colourInputs[key] = el('input', { type: 'color', value: draft.theme[key].toLowerCase(),
+      oninput: event => { draft.theme[key] = event.target.value.toUpperCase(); markPreset(); refresh(); } });
+    return el('label', { class: 'field' }, el('span', {}, label), colourInputs[key]);
+  };
+  const presetRow = el('div', { class: 'presets', role: 'group', 'aria-label': 'Ready-made colours' });
+  const markPreset = () => {
+    for (const button of presetRow.children) {
+      const preset = campaignPresets.find(item => item.name === button.dataset.name);
+      button.setAttribute('aria-pressed', String(Object.entries(preset.theme).every(([key, value]) => draft.theme[key] === value)));
+    }
+  };
+  for (const preset of campaignPresets) {
+    presetRow.append(el('button', { type: 'button', class: 'preset', 'data-name': preset.name, onclick: () => {
+      draft.theme = { ...preset.theme };
+      for (const [key, input] of Object.entries(colourInputs)) input.value = draft.theme[key].toLowerCase();
+      markPreset();
+      refresh();
+    } }, el('i', { style: `background:linear-gradient(160deg, ${preset.theme.top}, ${preset.theme.bottom});box-shadow:inset -7px -7px 0 -3px ${preset.theme.accent}` }), preset.name));
+  }
+
+  saveButton.addEventListener('click', () => {
+    const change = clone(draft);
+    change.name = change.name.replace(/\s+/g, ' ').trim();
+    change.headline = change.headline.replace(/\s+/g, ' ').trim();
+    change.brief = change.brief.trim();
+    const isNew = editor.isNew;
+    const test = !isNew && editor.test;
+    const remake = !!remakeNode.firstChild && editor.remake;
+    act(async () => {
+      await updateSettings(settings => {
+        const index = settings.campaigns.findIndex(item => item.id === change.id);
+        if (index >= 0) settings.campaigns[index] = { ...change, enabled: settings.campaigns[index].enabled, elements: settings.campaigns[index].elements };
+        else if (settings.campaigns.length >= maxCampaigns) throw new Error(`${maxCampaigns} campaigns is the most. Delete an old one first.`);
+        else settings.campaigns.push({ ...change, enabled: true, elements: [] });
+      }, `${isNew ? 'Add' : 'Change'} the campaign ${change.name} (dashboard)`);
+      // A new campaign stays open, so its elements can be added straight away.
+      app.campaignEditor = isNew ? { ...editor, isNew: false, original: clone(change), draft: clone(change) } : null;
+      if (remake) await dispatch(config.postsWorkflow, { mode: 'apply' });
+      if (test) await dispatchCampaignTest(change.id);
+    }, isNew ? 'Campaign created. Now add its elements below.'
+      : [test ? 'Saved. Test posts for this campaign are being made: see them at the bottom of this page in about 2–4 minutes.' : 'Saved.',
+        remake ? 'The waiting posts are being remade too.' : ''].join(' '));
+  });
+
+  const header = el('div', {},
+    el('h2', {}, editor.isNew ? 'New campaign' : 'Edit ' + (editor.original.name || 'campaign')),
+    editor.isNew ? el('p', { class: 'hint' }, 'Set its dates and look, press Create campaign, then add its elements.') : null);
+  const preview = el('div', {},
+    el('div', { class: 'row spread' }, el('p', { style: 'font-weight:600' }, 'Preview'),
+      el('button', { class: 'btn small', type: 'button', disabled: !elements.some(element => element.enabled),
+        onclick: () => { editor.turn += 3; drawPreviews(); } }, 'Show other elements')),
+    el('p', { class: 'hint' }, 'Close to the real thing: fonts and line breaks can differ a little. The real texts are written by Groq. Test posts show exactly how posts look.'),
+    previews);
+  const form = el('div', { class: 'stack', style: 'margin-top:14px' },
+    el('div', { class: 'grid2', style: 'margin-top:0' },
+      field('Name', textInput('name', campaignLimits.name, 'For example: Diwali 2026')),
+      field('Headline on every post (optional)', textInput('headline', campaignLimits.headline, 'For example: Happy Diwali'))),
+    el('div', { class: 'grid2', style: 'margin-top:10px' }, field('First day', dateInput('start')), field('Last day', dateInput('end'))),
+    field('What the posts are about (optional)', el('textarea', { rows: 3, maxlength: campaignLimits.brief, value: draft.brief,
+      placeholder: 'For example: Diwali, the festival of lights. Warm wishes, family, sweets, lighting a lamp for someone you love.',
+      oninput: event => { draft.brief = event.target.value; refresh(); } }),
+    'Groq writes the campaign’s posts from this, together with your brief on the Content page.'),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Colours'),
+      el('p', { class: 'hint' }, 'The background goes from the top colour to the bottom colour. Text is for the headline and the texts on the background; accent for the second line and the website.'),
+      presetRow,
+      el('div', { class: 'row', style: 'gap:12px;margin-top:10px' }, colourField('Top', 'top'), colourField('Bottom', 'bottom'), colourField('Text', 'text'), colourField('Accent', 'accent'))),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Fonts'),
+      el('div', { class: 'grid2', style: 'margin-top:8px' },
+        el('div', { class: 'field' }, el('span', {}, 'Headline'),
+          el('div', { class: 'row', style: 'flex-wrap:nowrap' }, fontSelect('headlineFont', 'Headline font'), toggle(draft.headlineBold, 'Bold', value => { draft.headlineBold = value; }))),
+        el('div', { class: 'field' }, el('span', {}, 'Texts'),
+          el('div', { class: 'row', style: 'flex-wrap:nowrap' }, fontSelect('textFont', 'Text font'), toggle(draft.textBold, 'Bold', value => { draft.textBold = value; })))),
+      el('p', { class: 'hint', style: 'margin-top:6px' }, `${scriptFonts.join(', ')} are fancy fonts that GitHub’s computer may not have. If it does not, Georgia is used and the test posts tell you.`)),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Use the campaign for'),
+      el('div', { class: 'row', style: 'gap:18px;margin-top:6px' }, campaignTypeNames.map(([key, label]) => toggle(draft.types[key], label, value => { draft.types[key] = value; })))),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Layouts'),
+      el('p', { class: 'hint' }, 'Posts take turns through the layouts you choose. Big picture needs at least one element set to Big picture or Sticker.'),
+      el('div', { class: 'stack', style: 'margin-top:6px' }, Object.entries(campaignLayoutInfo).map(([key, [label, description]]) =>
+        el('div', {}, toggle(draft.layouts[key], `${label}: ${description}`, value => { draft.layouts[key] = value; }))))),
+    el('div', {}, el('p', { style: 'font-weight:600' }, 'Your templates'),
+      toggle(draft.keepTemplates, 'Keep using my templates on these days', value => { draft.keepTemplates = value; }),
+      el('p', { class: 'hint', style: 'margin-top:4px' }, 'Off: the campaign’s design replaces your templates on its days. On: your templates are still used as set on the Templates page (My templates or Mix), and the campaign replaces only the system design.')),
+    warningsNode,
+  );
+  const bar = el('div', { class: 'savebar' },
+    saveButton,
+    el('button', { class: 'btn', onclick: () => {
+      if (campaignDirty() && !confirm('Close without saving your changes?')) return;
+      app.campaignEditor = null;
+      render();
+    } }, editor.isNew ? 'Cancel' : 'Close'),
+    editor.isNew ? null : el('label', { class: 'row small' },
+      el('input', { type: 'checkbox', checked: editor.test, onchange: event => { editor.test = event.target.checked; } }), 'Also make test posts'),
+    remakeNode,
+    errorsNode,
+  );
+  queueMicrotask(() => { markPreset(); refresh(); });
+  return el('section', { class: 'card editor', id: 'campaign-editor' },
+    header, preview, form,
+    el('div', { style: 'margin-top:16px;padding-top:12px;border-top:1px dashed var(--line)' },
+      saved ? renderCampaignElements(saved) : el('p', { class: 'empty' }, 'Elements: press Create campaign first, then add them here.')),
+    bar);
+}
+function renderCampaignElements(campaign) {
+  const uploading = app.uploading?.key === 'campaign-' + campaign.id;
+  const room = maxCampaignElements - campaign.elements.length;
+  const fileInput = el('input', { type: 'file', multiple: true, accept: elementExtensions.map(extension => '.' + extension).join(','),
+    disabled: app.busy || room <= 0, onchange: event => addElements(campaign, [...event.target.files]) });
+  const report = app.campaignEditor?.report;
+  const on = campaign.elements.filter(element => element.enabled).length;
+  const waiting = campaign.enabled && !app.settings.paused && campaign.elements.length && campaign.start ? waitingPostsIn(campaign.start, campaign.end) : 0;
+  return el('div', {},
+    el('div', { class: 'row spread' },
+      el('p', { style: 'font-weight:600' }, `Elements (${campaign.elements.length} of ${maxCampaignElements})`),
+      campaign.elements.length ? el('button', { class: 'btn small', disabled: app.busy, onclick: () => makeCampaignTest(campaign) }, 'Make test posts') : null),
+    el('p', { class: 'hint' }, 'The cartoons, drawings and stickers for this campaign. The system decides where each one goes and how big it is from its role. Switch one off to stop using it without deleting it.'),
+    el('ul', { class: 'hint', style: 'margin:6px 0 0;padding-left:18px' },
+      el('li', {}, el('b', {}, 'Big picture: '), 'one large element per post, beside or under the text: people, scenes, a big lamp or tree.'),
+      el('li', {}, el('b', {}, 'Sticker: '), 'on the corners of the card or around the text: gifts, hearts, cups, flowers.'),
+      el('li', {}, el('b', {}, 'Sprinkle: '), 'small and scattered in the free space: stars, sparkles, confetti, snowflakes.')),
+    el('label', { class: 'field', style: 'margin-top:10px' }, el('span', {}, 'Add elements'), fileInput),
+    el('p', { class: 'small muted', id: 'element-progress', style: 'margin-top:4px' }, uploading ? [el('span', { class: 'spinner' }), ' ' + app.uploading.text]
+      : room <= 0 ? `${maxCampaignElements} elements is the most. Delete some to add others.` : 'PNG with a see-through background, or SVG. WebP and JPG work too. You can pick several at once.'),
+    report?.refused.length ? el('div', { class: 'banner tone-warn', style: 'display:block' }, el('b', {}, 'Not added:'),
+      el('ul', { style: 'margin:4px 0 0;padding-left:18px' }, report.refused.map(([name, why]) => el('li', {}, `${name}: it ${why}.`)))) : null,
+    report?.notes.length ? el('div', { class: 'banner tone-wait', style: 'display:block' }, el('b', {}, 'Check these:'),
+      el('ul', { style: 'margin:4px 0 0;padding-left:18px' }, report.notes.map(text => el('li', {}, text)))) : null,
+    campaign.elements.length
+      ? el('div', { class: 'elements' }, campaign.elements.map(element => renderElementTile(campaign, element)))
+      : el('p', { class: 'empty', style: 'margin-top:10px' }, 'No elements yet. Without elements the posts use the card and frame layouts with your colours and fonts.'),
+    campaign.elements.length && !on ? el('div', { class: 'banner tone-warn' }, 'Every element is switched off, so the posts have none.') : null,
+    waiting ? el('div', { class: 'banner tone-wait' },
+      el('span', { style: 'flex:1 1 260px' }, `${waiting} post${waiting === 1 ? ' is' : 's are'} already waiting in Buffer on these dates and keep${waiting === 1 ? 's' : ''} the design ${waiting === 1 ? 'it was' : 'they were'} made with. ` +
+        'When the campaign is ready, remake them.'),
+      el('button', { class: 'btn small', disabled: app.busy, onclick: remakeNow }, 'Remake waiting posts')) : null,
+  );
+}
+function renderElementTile(campaign, element) {
+  const thumb = el('div', { class: 'checker' }, el('span', { class: 'spinner' }));
+  repoFileUrl(element.file).then(url => setChildren(thumb, el('img', { src: url, alt: element.name })))
+    .catch(error => { thumb.textContent = '!'; thumb.title = error.message; });
+  const select = (options, value, label, key) => el('select', { 'aria-label': `${label} of ${element.name}`, disabled: app.busy,
+    onchange: event => changeElement(campaign, element, { [key]: event.target.value }) },
+  options.map(([id, name]) => el('option', { value: id, selected: value === id }, name)));
+  return el('div', { class: 'element' + (element.enabled ? '' : ' off') },
+    thumb,
+    el('div', { class: 'row spread', style: 'flex-wrap:nowrap;gap:6px' },
+      el('b', { class: 'small', style: 'overflow-wrap:anywhere;min-width:0' }, element.name),
+      el('label', { class: 'switch', title: element.enabled ? 'Switched on' : 'Switched off' },
+        el('input', { type: 'checkbox', checked: element.enabled, disabled: app.busy, 'aria-label': 'Use ' + element.name,
+          onchange: event => changeElement(campaign, element, { enabled: event.target.checked }) }),
+        el('span', { class: 'track' }))),
+    select(elementRoles, element.role, 'Role', 'role'),
+    select(elementSizeNames, element.size, 'Size', 'size'),
+    el('button', { class: 'btn small', disabled: app.busy, onclick: () => deleteElement(campaign, element) }, 'Delete'));
+}
+// Gets each file ready (see prepareElement), uploads it and adds them all to the campaign in one change.
+function addElements(campaign, files) {
+  if (!files.length || app.busy) return;
+  const room = maxCampaignElements - campaign.elements.length;
+  const report = { refused: files.slice(room).map(file => [file.name, `is one too many: the most is ${maxCampaignElements} elements in a campaign`]), notes: [] };
+  const chosen = files.slice(0, room);
+  const added = [];
+  const progress = text => {
+    app.uploading = { key: 'campaign-' + campaign.id, text };
+    const node = document.getElementById('element-progress');
+    if (node) setChildren(node, el('span', { class: 'spinner' }), ' ' + text);
+  };
+  progress('Getting the elements ready… keep this page open.');
+  act(async () => {
+    let failure = null;
+    try {
+      const stamp = Date.now().toString(36);
+      for (const [index, file] of chosen.entries()) {
+        progress(`Element ${index + 1} of ${chosen.length}: ${file.name}… keep this page open.`);
+        let ready;
+        try {
+          ready = await prepareElement(file);
+        } catch (error) {
+          report.refused.push([file.name, error.message]);
+          continue;
+        }
+        const id = `e-${stamp}-${index}`;
+        const path = `campaigns/${campaign.id}/${id}.png`;
+        const name = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, campaignLimits.element) || 'Element';
+        try {
+          await api(contentPath(path), { method: 'PUT', body: { message: `Add the element ${name} to the campaign ${campaign.name} (dashboard)`, content: await fileToBase64(ready.blob), branch: config.branch } });
+        } catch (error) {
+          failure = error;
+          break;
+        }
+        app.fileUrls.set(path, Promise.resolve(URL.createObjectURL(ready.blob))); // shown now, without downloading it again
+        added.push({ id, name, file: path, role: suggestRole(file.name, ready.w, ready.h), size: 'normal', enabled: true, w: ready.w, h: ready.h });
+        if (ready.removed) report.notes.push(`${name}: its plain background was taken away. Check that it looks right.`);
+        if (ready.small) report.notes.push(`${name}: it is small (under 400 pixels), so it may look blurry when drawn big. Make it a Sprinkle, or use a bigger file.`);
+      }
+      if (added.length) {
+        await updateSettings(settings => {
+          const target = settings.campaigns.find(item => item.id === campaign.id);
+          if (!target) throw new Error('This campaign was deleted meanwhile.');
+          target.elements.push(...added);
+        }, `Add ${added.length} element${added.length === 1 ? '' : 's'} to the campaign ${campaign.name} (dashboard)`);
+      }
+    } finally {
+      app.uploading = null;
+      if (app.campaignEditor?.id === campaign.id) app.campaignEditor.report = report;
+    }
+    if (failure) throw failure;
+  }, () => added.length
+    ? `Added ${added.length} element${added.length === 1 ? '' : 's'}. The system gave each a role from its shape; change any below.`
+    : 'No element was added. See why below.');
+}
+function changeElement(campaign, element, change) {
+  const what = 'enabled' in change ? (change.enabled ? `${element.name} is switched on.` : `${element.name} is switched off.`)
+    : 'role' in change ? `${element.name} is now a ${elementRoles.find(([id]) => id === change.role)[1]}.`
+      : `${element.name}: ${elementSizeNames.find(([id]) => id === change.size)[1].toLowerCase()}.`;
+  act(() => updateSettings(settings => {
+    const target = settings.campaigns.find(item => item.id === campaign.id)?.elements.find(item => item.id === element.id);
+    if (target) Object.assign(target, change);
+  }, `Change the element ${element.name} of the campaign ${campaign.name} (dashboard)`), what);
+}
+function deleteElement(campaign, element) {
+  if (!confirm(`Delete the element "${element.name}"?`)) return;
+  act(async () => {
+    await updateSettings(settings => {
+      const target = settings.campaigns.find(item => item.id === campaign.id);
+      if (target) target.elements = target.elements.filter(item => item.id !== element.id);
+    }, `Delete the element ${element.name} of the campaign ${campaign.name} (dashboard)`);
+    const meta = await fileMeta(element.file);
+    if (meta?.sha) await api(contentPath(element.file), { method: 'DELETE', body: { message: `Delete the element file ${element.file} (dashboard)`, sha: meta.sha, branch: config.branch } });
+  }, 'Element deleted.');
+}
+function setCampaignEnabled(campaign, enabled) {
+  const waiting = enabled && campaign.start ? waitingPostsIn(campaign.start, campaign.end) : 0;
+  act(() => updateSettings(settings => {
+    const target = settings.campaigns.find(item => item.id === campaign.id);
+    if (target) target.enabled = enabled;
+  }, `${enabled ? 'Switch on' : 'Switch off'} the campaign ${campaign.name} (dashboard)`),
+  (enabled ? `${campaign.name} is on: its posts are made on its dates.` : `${campaign.name} is off.`) +
+    (waiting || !enabled ? ' Posts already waiting in Buffer keep their design; to change them, press “Remake with current settings” on the Overview page.' : ''));
+}
+function deleteCampaign(campaign) {
+  const count = campaign.elements.length;
+  if (!confirm(`Delete the campaign "${campaign.name}"${count ? ` and its ${count} element${count === 1 ? '' : 's'}` : ''}?`)) return;
+  act(async () => {
+    if (app.campaignEditor?.id === campaign.id) app.campaignEditor = null;
+    await updateSettings(settings => { settings.campaigns = settings.campaigns.filter(item => item.id !== campaign.id); },
+      `Delete the campaign ${campaign.name} (dashboard)`);
+    // Its folder, file by file (GitHub has no way to delete a folder at once).
+    let files = [];
+    try {
+      files = await (await api(contentPath('campaigns/' + campaign.id) + '?ref=' + config.branch)).json();
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+    for (const file of Array.isArray(files) ? files.filter(item => item.type === 'file') : []) {
+      await api(contentPath(file.path), { method: 'DELETE', body: { message: `Delete the campaign file ${file.path} (dashboard)`, sha: file.sha, branch: config.branch } });
+    }
+  }, 'Campaign deleted.');
+}
+async function dispatchCampaignTest(id) {
+  try {
+    await dispatch(config.postsWorkflow, { mode: 'sample', campaign: id });
+  } catch (error) {
+    if (error.status === 422 && /unexpected inputs/i.test(error.message)) {
+      throw new Error('GitHub cannot make test posts for one campaign yet: upload the new daily-posts.yml to .github/workflows in the posting repository, then try again.');
+    }
+    throw error;
+  }
+}
+function makeCampaignTest(campaign) {
+  if (campaignDirty() && !confirm('Your changes are not saved yet, so the test posts would use the saved campaign. Make them anyway?')) return;
+  act(() => dispatchCampaignTest(campaign.id),
+    `Making test posts for ${campaign.name || 'the campaign'}: see them at the bottom of this page in about 2–4 minutes.`);
+}
+
 // ---------- Music ----------
 function closeEditor() {
   app.editor?.audio?.pause();
@@ -2421,7 +3587,7 @@ window.addEventListener('beforeunload', event => {
 });
 document.getElementById('viewer').addEventListener('click', event => { if (event.target.id === 'viewer') event.target.close(); });
 const startTab = location.hash.slice(1);
-if (['overview', 'schedule', 'content', 'templates', 'music'].includes(startTab)) app.tab = startTab;
+if (['overview', 'schedule', 'content', 'templates', 'campaigns', 'music'].includes(startTab)) app.tab = startTab;
 app.session = loadSession();
 render();
 if (app.session) {
