@@ -218,6 +218,7 @@ const templateFonts = [
 ];
 const templateSizes = { large: ['Large', 120], medium: ['Medium', 84], small: ['Small', 60] };
 const isVideoFile = file => /\.mp4$/i.test(file);
+const fileSize = bytes => bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
 const formatNames = {
   instagram: { video: 'Reel', image: 'Post', story: 'Story' },
   threads: { video: 'Video post', image: 'Image post' },
@@ -235,7 +236,7 @@ const app = {
   session: null, settings: null, history: null, lastRun: null, status: null, runs: [],
   tab: 'overview', draft: null, loading: false, loadedAt: 0, error: '',
   previews: new Map(), songUrls: new Map(), editor: null, watchUntil: 0, watchTimer: null, refreshTimer: null,
-  templateEditor: null, fileUrls: new Map(),
+  templateEditor: null, fileUrls: new Map(), uploading: null,
 };
 
 // ---------- Small helpers ----------
@@ -1341,7 +1342,7 @@ function renderTemplates() {
     el('h2', {}, 'Your templates'),
     el('p', { class: 'muted' }, 'Use your own designs. Upload a picture (or a video for Reels), draw the box where the text goes, and choose how the text looks. Each post’s text is written into that box.'),
     el('ul', { class: 'hint', style: 'margin:8px 0 0;padding-left:18px' },
-      el('li', {}, el('b', {}, 'System designs: '), 'only the built-in designs.'),
+      el('li', {}, el('b', {}, 'System designs: '), 'the system makes the design for every post by itself. Nothing to upload.'),
       el('li', {}, el('b', {}, 'My templates: '), 'always one of yours, a different one each time when you have several.'),
       el('li', {}, el('b', {}, 'Mix: '), 'yours or a built-in design, picked at random for each post.')),
     el('p', { class: 'hint', style: 'margin-top:8px' }, 'Changes apply to the posts made from now on. To redo the posts already waiting in Buffer, press “Remake with current settings” on the Overview page. ' +
@@ -1352,18 +1353,22 @@ function renderTemplates() {
 function renderTemplateGroup(type, info) {
   const group = app.settings.templates[type];
   const editing = app.templateEditor?.type === type ? app.templateEditor : null;
+  const system = group.use === 'system';
   return el('section', { class: 'card', id: 'templates-' + type },
     el('div', { class: 'row spread' }, el('h2', { style: 'margin:0' }, info.plural), el('span', { class: 'small muted' }, `${info.shape} · ${info.size} pixels`)),
     el('div', { class: 'seg', role: 'group', 'aria-label': 'Designs for ' + info.plural, style: 'margin-top:10px' },
       templateUses.map(([value, label]) => el('button', {
         type: 'button', 'aria-pressed': String(group.use === value), disabled: app.busy, onclick: () => setTemplateUse(type, value, label),
       }, label))),
-    group.use !== 'system' && !group.items.some(item => item.enabled !== false)
-      ? el('div', { class: 'banner tone-warn' }, `No ${info.name} template is switched on yet, so the system designs are used. Upload one below.`) : null,
+    system
+      ? el('div', { class: 'banner tone-good' }, `✓ The system makes the ${info.name} design for every post by itself. Nothing to upload.` +
+        (group.items.length ? ' Your templates below are kept, but only used with “My templates” or “Mix”.' : ''))
+      : !group.items.some(item => item.enabled !== false)
+        ? el('div', { class: 'banner tone-warn' }, `No ${info.name} template is switched on yet, so the system designs are used. Upload one below.`) : null,
     group.items.length
       ? el('div', { style: 'margin-top:8px' }, group.items.map(item => editing?.item.id === item.id ? renderTemplateEditor() : renderTemplateRow(type, item)))
-      : el('p', { class: 'empty', style: 'margin-top:12px' }, `No ${info.name} templates yet.`),
-    renderTemplateUpload(type, info),
+      : system ? null : el('p', { class: 'empty', style: 'margin-top:12px' }, `No ${info.name} templates yet.`),
+    renderTemplateUpload(type, info, system),
   );
 }
 function renderTemplateRow(type, item) {
@@ -1527,11 +1532,14 @@ function renderTemplateEditor() {
       el('button', { class: 'btn ghost', onclick: () => { app.templateEditor = null; render(); } }, 'Cancel')),
   );
 }
-function renderTemplateUpload(type, info) {
+// With System designs chosen, the form is folded away: system designs need no file.
+function renderTemplateUpload(type, info, folded = false) {
   const extensions = info.video ? ['jpg', 'jpeg', 'png', 'mp4'] : ['jpg', 'jpeg', 'png'];
   const fileInput = el('input', { type: 'file', accept: extensions.map(extension => '.' + extension).join(',') });
   const nameInput = el('input', { type: 'text', placeholder: 'Template name', maxlength: 60 });
-  const note = el('p', { class: 'small muted' }, `JPG or PNG${info.video ? ', or an MP4 video up to 25 MB' : ''}. Best at ${info.size} pixels: other sizes are cropped to fill, from the centre.`);
+  const uploading = app.uploading?.key === 'template-' + type;
+  const note = el('p', { class: 'small muted' }, uploading ? [el('span', { class: 'spinner' }), ' ' + app.uploading.text]
+    : `JPG or PNG${info.video ? ', or an MP4 video up to 25 MB' : ''}. Best at ${info.size} pixels: other sizes are cropped to fill, from the centre.`);
   fileInput.addEventListener('change', () => {
     const file = fileInput.files[0];
     if (file && !nameInput.value) nameInput.value = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 60);
@@ -1552,22 +1560,33 @@ function renderTemplateUpload(type, info) {
       box: type === 'post' ? { x: 0.1, y: 0.32, w: 0.8, h: 0.36 } : { x: 0.1, y: 0.36, w: 0.8, h: 0.28 },
       color: '#FFFFFF', font: 'Georgia', bold: true, align: 'center', size: 'large', shadow: true,
     };
+    if (app.busy) return;
+    app.uploading = { key: 'template-' + type, text: `Uploading ${fileSize(file.size)}… keep this page open.` };
     act(async () => {
-      note.replaceChildren(el('span', { class: 'spinner' }), ` Uploading ${(file.size / 1048576).toFixed(1)} MB… keep this page open.`);
-      const content = await fileToBase64(file);
-      await api(contentPath(path), { method: 'PUT', body: { message: `Add ${info.name} template ${name} (dashboard)`, content, branch: config.branch } });
-      app.fileUrls.set(path, Promise.resolve(URL.createObjectURL(file))); // show it now, without downloading it again
-      await updateSettings(settings => { settings.templates[type].items.push(item); }, `Add ${info.name} template ${name} (dashboard)`);
-      app.templateEditor = { type, original: clone(item), item: clone(item), sample: 'short' };
-    }, 'Uploaded. Now draw the box where the text goes, choose the look, and press Save.');
+      try {
+        const content = await fileToBase64(file);
+        await api(contentPath(path), { method: 'PUT', body: { message: `Add ${info.name} template ${name} (dashboard)`, content, branch: config.branch } });
+        app.fileUrls.set(path, Promise.resolve(URL.createObjectURL(file))); // show it now, without downloading it again
+        await updateSettings(settings => { settings.templates[type].items.push(item); }, `Add ${info.name} template ${name} (dashboard)`);
+        app.templateEditor = { type, original: clone(item), item: clone(item), sample: 'short' };
+      } finally {
+        app.uploading = null;
+      }
+    }, app.settings.templates[type].use === 'system'
+      ? `Uploaded. Draw the box where the text goes and press Save. Then choose “My templates” or “Mix” for ${info.plural} to use it.`
+      : 'Uploaded. Now draw the box where the text goes, choose the look, and press Save.');
   } }, 'Upload template');
-  return el('div', { style: 'margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)' },
-    el('p', { style: 'font-weight:600' }, 'Add a ' + info.name + ' template'),
+  const form = [
     el('div', { class: 'grid2', style: 'margin-top:8px' },
       el('label', { class: 'field' }, el('span', {}, 'Picture' + (info.video ? ' or video' : '')), fileInput),
       el('label', { class: 'field' }, el('span', {}, 'Name'), nameInput)),
     el('div', { class: 'row', style: 'margin-top:10px' }, button, note),
-  );
+  ];
+  const style = 'margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)';
+  return folded
+    ? el('details', { style, open: uploading },
+      el('summary', { class: 'small', style: 'cursor:pointer;color:var(--brand);font-weight:600' }, `Want your own ${info.name} designs instead? Add a template`), form)
+    : el('div', { style }, el('p', { style: 'font-weight:600' }, 'Add a ' + info.name + ' template'), form);
 }
 function setTemplateUse(type, use, label) {
   const info = templateTypes[type];
@@ -1787,7 +1806,8 @@ function deleteSong(song) {
 function renderUpload() {
   const fileInput = el('input', { type: 'file', accept: '.mp3,.m4a,.aac,.wav,.ogg,.flac,audio/*' });
   const nameInput = el('input', { type: 'text', placeholder: 'Song name', maxlength: 60 });
-  const note = el('p', { class: 'small muted' }, 'MP3 is best. Up to 25 MB, about 10 minutes of MP3.');
+  const note = el('p', { class: 'small muted' }, app.uploading?.key === 'song' ? [el('span', { class: 'spinner' }), ' ' + app.uploading.text]
+    : 'MP3 is best. Up to 25 MB, about 10 minutes of MP3.');
   fileInput.addEventListener('change', () => {
     const file = fileInput.files[0];
     if (file && !nameInput.value) nameInput.value = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim();
@@ -1803,14 +1823,19 @@ function renderUpload() {
     let id = slugify(name);
     while (app.settings.songs.some(song => song.id === id)) id = id.replace(/(-\d+)?$/, match => '-' + ((Number(match.slice(1)) || 1) + 1));
     const path = `music/${id}.${extension}`;
+    if (app.busy) return;
+    app.uploading = { key: 'song', text: `Uploading ${fileSize(file.size)}… keep this page open.` };
     act(async () => {
-      note.replaceChildren(el('span', { class: 'spinner' }), ` Uploading ${(file.size / 1048576).toFixed(1)} MB… keep this page open.`);
-      const content = await fileToBase64(file);
-      const existing = await fileMeta(path);
-      await api(contentPath(path), { method: 'PUT', body: { message: `Add song ${name} (dashboard)`, content, branch: config.branch, ...(existing?.sha ? { sha: existing.sha } : {}) } });
-      const settings = await updateSettings(current => { current.songs.push({ id, name, file: path }); }, `Add song ${name} (dashboard)`);
-      const song = settings.songs.find(item => item.id === id);
-      openEditor(song, null);
+      try {
+        const content = await fileToBase64(file);
+        const existing = await fileMeta(path);
+        await api(contentPath(path), { method: 'PUT', body: { message: `Add song ${name} (dashboard)`, content, branch: config.branch, ...(existing?.sha ? { sha: existing.sha } : {}) } });
+        const settings = await updateSettings(current => { current.songs.push({ id, name, file: path }); }, `Add song ${name} (dashboard)`);
+        app.uploading = null;
+        openEditor(settings.songs.find(item => item.id === id), null);
+      } finally {
+        app.uploading = null;
+      }
     }, 'Song uploaded. Now make a cut: play it and choose where the Reel music starts and ends.');
   } }, 'Upload song');
   return el('section', { class: 'card' },
