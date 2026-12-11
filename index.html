@@ -230,6 +230,15 @@ const templateTypes = {
   story: { name: 'Story', plural: 'Stories', ratio: '9 / 16', shape: '9:16', size: '1080 × 1920', height: 1920 },
   reel: { name: 'Reel', plural: 'Reels', ratio: '9 / 16', shape: '9:16', size: '1080 × 1920', height: 1920, video: true },
 };
+// The shape of feed Posts (settings.json postRatio). Stories and Reels are always 9:16.
+const postShapes = {
+  '4:5': { label: 'Portrait 4:5', ratio: '4 / 5', shape: '4:5', size: '1080 × 1350', height: 1350 },
+  '1:1': { label: 'Square 1:1', ratio: '1 / 1', shape: '1:1', size: '1080 × 1080', height: 1080 },
+};
+const squarePosts = () => app.settings?.postRatio === '1:1';
+const postHeight = () => squarePosts() ? 1080 : 1350;
+// A type of post with its size: Posts in the shape you chose.
+const typeInfo = type => type === 'post' ? { ...templateTypes.post, ...postShapes[squarePosts() ? '1:1' : '4:5'] } : templateTypes[type];
 const templateUses = [['system', 'System designs'], ['mine', 'My templates'], ['mix', 'Mix']];
 // [name on the runner, label, CSS font for the preview, line height GDI+ uses for it]
 const templateFonts = [
@@ -511,6 +520,7 @@ function normalizeSettings(raw) {
   }));
   s.systemDesign = normalizeDesign(s.systemDesign);
   s.campaigns = normalizeCampaigns(s.campaigns);
+  s.postRatio = s.postRatio === '1:1' ? '1:1' : '4:5';
   return s;
 }
 // The system design as generator/system-design.mjs reads it: what cannot be used gets the default.
@@ -1388,6 +1398,7 @@ function renderSample(post) {
     el('div', { class: 'body' },
       el('div', { class: 'when' }, el('span', { class: 'kind' }, kindNames[post.kind] ?? post.kind),
         post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null,
+        post.ratio ? el('span', {}, postShapes[post.ratio]?.label.toLowerCase() ?? post.ratio) : null,
         el('span', {}, post.contentSource === 'groq' ? 'written by Groq' : 'built-in idea'),
         el('span', {}, post.template ? 'your template: ' + (templateName(post.template) ?? 'deleted')
           : post.campaign ? `campaign: ${post.campaign.name} · ${(campaignLayoutInfo[post.campaign.layout]?.[0] ?? post.campaign.layout).toLowerCase()}`
@@ -1438,7 +1449,39 @@ function renderTemplates() {
     el('p', { class: 'hint', style: 'margin-top:8px' }, 'Changes apply to the posts made from now on. To redo the posts already waiting in Buffer, press “Remake with current settings” on the Overview page. ' +
       'To see real results first, press “Make test posts” on the Content page.'),
   );
-  return el('div', {}, intro, renderSystemDesign(), Object.entries(templateTypes).map(([type, info]) => renderTemplateGroup(type, info)));
+  return el('div', {}, intro, renderPostShape(), renderSystemDesign(), Object.keys(templateTypes).map(type => renderTemplateGroup(type, typeInfo(type))));
+}
+// Feed Posts are 4:5 or 1:1 (settings.json postRatio): the system designs, your Post templates and campaigns all
+// make them in that shape. Stories and Reels are always 9:16. Each Post remembers the shape it was made in.
+function renderPostShape() {
+  const current = app.settings.postRatio;
+  const waiting = app.settings.paused ? 0 : allPosts().filter(post => post.kind === 'image' && Date.parse(post.scheduledAt) > Date.now() &&
+    (post.ratio ?? '4:5') !== current).length;
+  const icon = id => el('span', { 'aria-hidden': 'true',
+    style: `display:inline-block;vertical-align:-3px;margin-right:7px;width:14px;height:${id === '1:1' ? 14 : 18}px;border:2px solid currentColor;border-radius:3px` });
+  return el('section', { class: 'card', id: 'post-shape' },
+    el('h2', {}, 'Post shape'),
+    el('p', { class: 'muted' }, 'The shape of every feed Post: the system designs, your Post templates and campaigns. Stories and Reels stay 9:16.'),
+    el('div', { class: 'seg', role: 'group', 'aria-label': 'Post shape', style: 'margin-top:10px' },
+      Object.entries(postShapes).map(([id, shape]) => el('button', {
+        type: 'button', 'aria-pressed': String(current === id), disabled: app.busy, onclick: () => setPostRatio(id),
+      }, icon(id), `${shape.label} · ${shape.size}`))),
+    el('p', { class: 'hint', style: 'margin-top:8px' }, current === '1:1'
+      ? 'Square: the classic Instagram shape. In the feed it is a little shorter than a 4:5 Post.'
+      : 'Portrait: the tallest shape Instagram allows for a Post, so it takes the most room in the feed.'),
+    app.settings.templates.post.items.length ? el('p', { class: 'hint', style: 'margin-top:4px' },
+      'Your Post templates are cropped to this shape from the centre, and their text boxes keep their place in it. Check them under Posts below.') : null,
+    waiting ? el('div', { class: 'banner tone-wait' },
+      el('span', { style: 'flex:1 1 260px' }, `${waiting} Post${waiting === 1 ? ' is' : 's are'} already waiting in Buffer in the other shape. ` +
+        `Remake ${waiting === 1 ? 'it' : 'them'} to change ${waiting === 1 ? 'it' : 'them'} too.`),
+      el('button', { class: 'btn small', disabled: app.busy, onclick: remakeNow }, 'Remake waiting posts')) : null,
+  );
+}
+function setPostRatio(ratio) {
+  if (app.settings.postRatio === ratio) return;
+  const { label } = postShapes[ratio];
+  act(() => updateSettings(settings => { settings.postRatio = ratio; }, `Posts: ${label} (dashboard)`),
+    `Posts are now ${label}, from the next Posts that get made. To see one, press Make test posts on the Content page.`);
 }
 function renderTemplateGroup(type, info) {
   const group = app.settings.templates[type];
@@ -1466,7 +1509,7 @@ function renderTemplateGroup(type, info) {
   );
 }
 function renderTemplateRow(type, item) {
-  const info = templateTypes[type];
+  const info = typeInfo(type);
   const font = templateFonts.find(([id]) => id === item.font);
   const thumb = el('div', { class: 'tthumb', style: `aspect-ratio:${info.ratio}` }, '…');
   repoFileUrl(item.file).then(url => setChildren(thumb, isVideoFile(item.file)
@@ -1494,7 +1537,7 @@ function openTemplateEditor(type, item) {
 function renderTemplateEditor() {
   const editor = app.templateEditor;
   const { type, item } = editor;
-  const info = templateTypes[type];
+  const info = typeInfo(type);
   const video = isVideoFile(item.file);
   const media = video ? el('video', { muted: true, loop: true, playsInline: true, autoplay: true, preload: 'auto' }) : el('img', { alt: '' });
   const text = el('div', { class: 'ttext' });
@@ -1806,17 +1849,19 @@ function wrapLines(ctx, text, width) {
 const cardLayouts = {
   post: { height: 1350, flares: [[-158, -91, 545, 510], [874, 300, 369, 368], [-120, 820, 285, 280], [674, 1000, 635, 600]],
     heartX: 905, heartTop: 38, heartLow: 1010, pill: 120, quoteCenter: 640, quoteMax: 440, boxMin: 440, brand: 1028, tagline: 1150 },
+  square: { height: 1080, flares: [[-158, -91, 545, 510], [874, 240, 369, 368], [-120, 640, 285, 280], [674, 790, 635, 600]],
+    heartX: 905, heartTop: 30, heartLow: 800, pill: 88, quoteCenter: 505, quoteMax: 260, boxMin: 380, brand: 792, tagline: 910 },
   story: { height: 1920, flares: [[-158, -91, 545, 510], [874, 427, 369, 368], [-120, 1190, 285, 280], [674, 1471, 635, 600]],
     heartX: 835, heartTop: 156, heartLow: 1435, pill: 267, quoteCenter: 905, quoteMax: 530, boxMin: 520, brand: 1408, tagline: 1540 },
 };
 function paintQuoteCard(ctx, kind, style, lines) {
-  const L = cardLayouts[kind];
   const feed = kind === 'post';
+  const L = cardLayouts[feed && squarePosts() ? 'square' : kind];
   if (!feed) {
     ctx.fillStyle = angleGradient(ctx, 0, 0, 1080, 1920, 57, style.mid, style.bottom);
     ctx.fillRect(0, 0, 1080, 1920);
   }
-  const [ax, ay, aw, ah] = feed ? [0, 0, 1080, 1350] : [20, 20, 1040, 1880];
+  const [ax, ay, aw, ah] = feed ? [0, 0, 1080, L.height] : [20, 20, 1040, 1880];
   const outline = new Path2D();
   if (feed) outline.rect(ax, ay, aw, ah);
   else outline.roundRect(ax, ay, aw, ah, 114);
@@ -1886,7 +1931,7 @@ function paintQuoteCard(ctx, kind, style, lines) {
 }
 // kind: post (the 4:5 picture), story, or reel (the Reel screen with the two main lines).
 function paintBigText(ctx, kind, style, lines, hook, logo) {
-  const height = kind === 'post' ? 1350 : 1920;
+  const height = kind === 'post' ? postHeight() : 1920;
   ctx.fillStyle = angleGradient(ctx, 0, 0, 1080, height, 55, style.first, style.last);
   ctx.fillRect(0, 0, 1080, height);
   const circle = (color, x, y, size, stroke = 0) => {
@@ -1913,17 +1958,19 @@ function paintBigText(ctx, kind, style, lines, hook, logo) {
     }
   };
   if (kind === 'post') {
+    const P = squarePosts()
+      ? { circles: [[590, -96, 560, 3], [640, -46, 460, 2]], dot: [918, 300], sign: 80, first: 360, second: 473, rule: 836, hook: 884 }
+      : { circles: [[570, -86, 605, 3], [621, -31, 499, 2]], dot: [918, 339], sign: 100, first: 448, second: 561, rule: 1042, hook: 1101 };
     if (style.decorations) {
-      circle(style.line, 570, -86, 605, 3);
-      circle(style.line, 621, -31, 499, 2);
-      circle(style.accent, 918, 339, 20);
+      for (const [x, y, size, stroke] of P.circles) circle(style.line, x, y, size, stroke);
+      circle(style.accent, P.dot[0], P.dot[1], 20);
     }
-    signature(100);
-    write(lines[0], style.font, 91, style.text, 86, 448, style.bold);
-    write(lines[1], style.font, 91, style.accent, 86, 561, style.bold);
+    signature(P.sign);
+    write(lines[0], style.font, 91, style.text, 86, P.first, style.bold);
+    write(lines[1], style.font, 91, style.accent, 86, P.second, style.bold);
     ctx.fillStyle = style.line;
-    ctx.fillRect(89, 1042, 900, 2);
-    write(hook, style.smallFont, 41, style.text, 88, 1101, false);
+    ctx.fillRect(89, P.rule, 900, 2);
+    write(hook, style.smallFont, 41, style.text, 88, P.hook, false);
     return;
   }
   if (style.decorations) {
@@ -1939,7 +1986,7 @@ function paintBigText(ctx, kind, style, lines, hook, logo) {
 }
 // One preview picture. width is in screen pixels; the drawing is sharp on phones too.
 function designCanvas(kind, layout, style, lines, hook, logo, width = 150) {
-  const height = kind === 'post' ? 1350 : 1920;
+  const height = kind === 'post' ? postHeight() : 1920;
   const scale = Math.min(3, window.devicePixelRatio || 1);
   const canvas = el('canvas', { width: Math.round(width * scale), height: Math.round(width * height / 1080 * scale), style: `width:${width}px` });
   const ctx = canvas.getContext('2d');
@@ -2349,6 +2396,7 @@ const campaignFrames = {
   // header: where the logo row starts. top and bottom: where the text may go (Stories and Reels keep clear of
   // Instagram's buttons at the top and bottom of the screen).
   post: { width: 1080, height: 1350, header: 60, top: 196, bottom: 1290 },
+  square: { width: 1080, height: 1080, header: 50, top: 160, bottom: 1030 },
   story: { width: 1080, height: 1920, header: 200, top: 330, bottom: 1560 },
 };
 const campaignElementSizes = { small: 0.8, normal: 1, big: 1.2 };
@@ -2449,13 +2497,15 @@ function campaignPicks(campaign, turn) {
   };
 }
 
-// The picture for one screen, as a list of things to paint in order. kind: post (4:5), story or reel (9:16).
+// The picture for one screen, as a list of things to paint in order. kind: post (4:5), square (a 1:1 post), story or
+// reel (9:16).
 // screen: { headline, lines, accent (the index of the line in the accent colour, or -1), hook, last }.
 // last (the end of a Reel) is { brand, website }. Elements are placed first and never depend on the text, so
 // every screen of a Reel has them in the same places; the texts are then fitted into boxes they never cover.
 function campaignOps({ kind, picks, campaign, brand, screen }) {
-  const story = kind !== 'post';
-  const frame = campaignFrames[story ? 'story' : 'post'];
+  const story = kind === 'story' || kind === 'reel';
+  const square = kind === 'square';
+  const frame = campaignFrames[story ? 'story' : square ? 'square' : 'post'];
   const W = frame.width;
   const H = frame.height;
   const theme = campaign.theme;
@@ -2467,7 +2517,9 @@ function campaignOps({ kind, picks, campaign, brand, screen }) {
   const texts = [];
   const sizes = story
     ? { headline: 150, line: 100, alone: 118, hook: 46, card: 86, cardAlone: 96, cardHook: 42, brand: 128, website: 50, space: 30, hookSpace: 44 }
-    : { headline: 130, line: 86, alone: 104, hook: 40, card: 72, cardAlone: 82, cardHook: 36, brand: 112, website: 44, space: 24, hookSpace: 34 };
+    : square
+      ? { headline: 116, line: 78, alone: 94, hook: 36, card: 66, cardAlone: 74, cardHook: 32, brand: 100, website: 40, space: 20, hookSpace: 28 }
+      : { headline: 130, line: 86, alone: 104, hook: 40, card: 72, cardAlone: 82, cardHook: 36, brand: 112, website: 44, space: 24, hookSpace: 34 };
   const font = (text, size, color, before, headline = false) => campaignItem(text, headline ? campaign.headlineFont : campaign.textFont,
     headline ? campaign.headlineBold : campaign.textBold, size, color, before);
   const shadow = { color: colours.shadow, alpha: 0.34, blur: story ? 26 : 22, dy: story ? 16 : 13 };
@@ -2521,7 +2573,7 @@ function campaignOps({ kind, picks, campaign, brand, screen }) {
       box = { x: 64, y: frame.top, w: Math.max(W * 0.46, rect.x - 28) - 64, h: frame.bottom - frame.top };
       align = 'left';
     } else {
-      const top = story ? 1040 : 690;
+      const top = story ? 1040 : square ? 560 : 690;
       let w = (W - 120) * scale;
       let h = w / ratio;
       if (h > (bottom - top) * scale) { h = (bottom - top) * scale; w = h * ratio; }
@@ -2535,10 +2587,10 @@ function campaignOps({ kind, picks, campaign, brand, screen }) {
     reserved.push(box);
   } else if (picks.layout === 'frame') {
     // The text in the middle, stickers in the corners around it.
-    const box = { x: 110, y: frame.top + (story ? 30 : 20), w: W - 220, h: (story ? 1440 : 1000) - frame.top - (story ? 30 : 20) };
+    const box = { x: 110, y: frame.top + (story ? 30 : 20), w: W - 220, h: (story ? 1440 : square ? 800 : 1000) - frame.top - (story ? 30 : 20) };
     const floor = H - (story ? 150 : 50);
     const room = floor - (box.y + box.h) - 16;
-    const area = story ? 260 * 260 : 230 * 230;
+    const area = story ? 260 * 260 : square ? 200 * 200 : 230 * 230;
     const slots = [
       (w, h) => ({ x: W - 50 - w, y: floor - h, rotate: flip ? -6 : 6 }),
       (w, h) => ({ x: 50, y: floor - h, rotate: flip ? 6 : -6 }),
@@ -2555,15 +2607,16 @@ function campaignOps({ kind, picks, campaign, brand, screen }) {
   } else {
     // The card: the text on a light card, the headline above it, stickers on its corners. A Reel keeps the
     // headline's room on every screen, so the card stays in one place from screen to screen.
-    const title = screen.headline || kind === 'reel' ? { x: 64, y: frame.top, w: W - 128, h: story ? 230 : 160 } : null;
+    const title = screen.headline || kind === 'reel' ? { x: 64, y: frame.top, w: W - 128, h: story ? 230 : square ? 140 : 160 } : null;
     const areaTop = title ? title.y + title.h + (story ? 30 : 24) : frame.top + 20;
     const areaBottom = frame.bottom - (story ? 10 : 40);
-    const boxH = Math.min(areaBottom - areaTop, story ? 820 : 640);
+    const boxH = Math.min(areaBottom - areaTop, story ? 820 : square ? 540 : 640);
     const box = { x: 100, y: Math.round(areaTop + (areaBottom - areaTop - boxH) / 2), w: W - 200, h: boxH };
     const tilt = [-2, -1, 1, 2][picks.seed % 4];
-    const area = story ? 240 * 240 : 210 * 210;
+    const area = story ? 240 * 240 : square ? 190 * 190 : 210 * 210;
+    const most = story ? 300 : square ? 230 : 260;
     const placed = picks.stickers.map((element, index) => {
-      const [w, h] = campaignArea(element, area, story ? 300 : 260, story ? 300 : 260);
+      const [w, h] = campaignArea(element, area, most, most);
       const spot = index === 0
         ? { x: box.x + box.w - w * 0.62, y: Math.max(box.y - h * 0.5, title ? title.y + title.h + 6 : 24), rotate: flip ? -8 : 8 }
         : { x: box.x - w * 0.38, y: box.y + box.h - h * 0.5, rotate: flip ? 7 : -7 };
@@ -2588,8 +2641,8 @@ function campaignOps({ kind, picks, campaign, brand, screen }) {
   // Small elements sprinkled in the free space, never on the text or the other elements.
   const sprinkles = [];
   if (picks.sprinkles.length) {
-    const count = picks.layout === 'hero' ? (story ? 6 : 5) : (story ? 9 : 7);
-    const base = story ? 78 : 68;
+    const count = picks.layout === 'hero' ? (story ? 6 : square ? 4 : 5) : (story ? 9 : square ? 6 : 7);
+    const base = story ? 78 : square ? 60 : 68;
     const placed = [];
     for (let index = 0; index < count; index++) {
       const element = picks.sprinkles[index % picks.sprinkles.length];
@@ -2804,7 +2857,7 @@ function campaignPreviewNodes(campaign, turn = 0, width = 150, more = true) {
     const layout = campaignPicks(campaign, turn + step).layout;
     if (shown.has(layout)) continue;
     shown.add(layout);
-    nodes.push(figure('Post · ' + campaignLayoutInfo[layout][0], campaignCanvas('post', campaign, turn + step, screen, width)));
+    nodes.push(figure('Post · ' + campaignLayoutInfo[layout][0], campaignCanvas(squarePosts() ? 'square' : 'post', campaign, turn + step, screen, width)));
   }
   if (more) {
     nodes.push(figure('Story', campaignCanvas('story', campaign, turn, screen, width)));
