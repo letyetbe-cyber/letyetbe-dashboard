@@ -492,7 +492,10 @@ function normalizeSettings(raw) {
     for (const format of Object.keys(info.formats)) platforms[key][format] = value[format] !== false;
   }
   s.platforms = platforms;
-  s.youtube = { privacy: s.youtube?.privacy ?? 'public', categoryId: s.youtube?.categoryId ?? '22' };
+  s.youtube = {
+    privacy: s.youtube?.privacy ?? 'public', categoryId: s.youtube?.categoryId ?? '22',
+    shorts: s.youtube?.shorts === 'every-reel' ? 'every-reel' : 'one-a-day',
+  };
   s.songs = Array.isArray(s.songs) ? s.songs : [];
   s.cuts = Array.isArray(s.cuts) ? s.cuts : [];
   // Captions and Reel video (the Content page). The same defaults as autopost/run.mjs.
@@ -599,7 +602,10 @@ function postTargets(post) {
 // What happened with one post on one platform.
 function deliveryState(post, key) {
   const delivery = post.deliveries?.[key];
-  const due = Date.parse(post.scheduledAt) <= Date.now();
+  // A YouTube Short can go out later than its Reel (one Short a day, 24.5 hours apart).
+  const at = Date.parse(delivery?.scheduledAt ?? post.scheduledAt);
+  const due = at <= Date.now();
+  const later = at - Date.parse(post.scheduledAt) >= 60_000 ? ' · goes out ' + partsIn(at, zone()).time : '';
   if (!delivery) return due ? { tone: 'muted', text: 'Not sent' } : { tone: 'muted', text: 'Not scheduled yet' };
   if (delivery.status === 'missed') return { tone: 'warn', text: 'Missed: its time passed before it was scheduled' };
   if (!delivery.postId) return { tone: 'bad', text: 'Could not schedule: ' + (delivery.error ?? 'unknown reason') };
@@ -610,7 +616,7 @@ function deliveryState(post, key) {
     case 'deleted': return { tone: 'warn', text: 'Deleted in Buffer' };
     case 'sending': return { tone: 'wait', text: 'Posting now' };
     case 'needs_approval': case 'draft': return { tone: 'warn', text: 'Waiting for approval in Buffer' };
-    default: return due ? { tone: 'wait', text: 'Should be posted · not checked yet' } : { tone: 'wait', text: 'Waiting in Buffer' };
+    default: return due ? { tone: 'wait', text: 'Should be posted · not checked yet' } : { tone: 'wait', text: 'Waiting in Buffer' + later };
   }
 }
 const icons = { good: '✓', bad: '✕', warn: '!', wait: '⏳', muted: '–', info: 'i' };
@@ -977,7 +983,8 @@ function renderOverview() {
         const targets = kind ? targetsFor(kind, settings) : [];
         return el('li', {}, el('b', { style: 'min-width:52px' }, slot.time),
           kind ? el('span', { class: 'kind' }, kindNames[kind]) : el('span', { class: 'chip tone-muted' }, slot.label === 'Story' ? 'Story off' : 'Off'),
-          kind ? el('span', { class: 'small muted' }, targets.length ? targets.map(key => platformInfo[key].name).join(', ') : 'no platform is on for this') : null);
+          kind ? el('span', { class: 'small muted' }, targets.length ? targets.map(key => platformInfo[key].name +
+            (key === 'youtube' && settings.youtube.shorts !== 'every-reel' ? ' (1 Short a day)' : '')).join(', ') : 'no platform is on for this') : null);
       })),
   );
 
@@ -1177,7 +1184,13 @@ function renderSchedule() {
       el('label', { class: 'field' }, el('span', {}, 'Time zone for all times'),
         el('select', { onchange: event => { draft.timeZone = event.target.value; refresh(); } },
           zones.map(([value, label]) => el('option', { value, selected: draft.timeZone === value }, label)))),
+      el('label', { class: 'field' }, el('span', {}, 'YouTube Shorts a day'),
+        el('select', { onchange: event => { draft.youtube.shorts = event.target.value; refresh(); } },
+          [['one-a-day', '1 a day (free Buffer plan)'], ['every-reel', 'Every Reel (paid Buffer plan)']].map(([value, label]) =>
+            el('option', { value, selected: draft.youtube.shorts === value }, label)))),
     ),
+    el('p', { class: 'hint' }, 'The free Buffer plan lets YouTube take 1 Short a day, counted over 24 hours. With "1 a day", the Short goes with the first Reel ' +
+      'that is at least 24½ hours after the one before. It can go out up to 3 hours after its Reel. About 1 day in 2 weeks has no Short.'),
   );
 
   saveButton.addEventListener('click', () => {
