@@ -139,6 +139,17 @@ audio { width: 100%; margin-top: 8px; }
 .editor { border: 2px solid var(--brand); }
 .range { display: grid; grid-template-columns: 1fr; gap: 6px; }
 input[type=range] { width: 100%; accent-color: var(--brand); }
+.lessons-box { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.lessons { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.lessons li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; background: var(--soft); }
+.lessons li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lessons li .btn { flex: none; color: var(--muted); }
+.auto-cuts { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--soft); }
+.auto-cuts .cut:first-of-type { border-top: 0; }
+.auto-grid { display: grid; gap: 10px; grid-template-columns: 1fr; margin-top: 8px; }
+@media (min-width: 640px) { .auto-grid { grid-template-columns: repeat(3, 1fr); } }
+.effects { display: grid; gap: 8px; margin-top: 8px; }
+.effects .switch { align-items: flex-start; }
 .timeline { position: relative; height: 10px; border-radius: 99px; background: var(--soft); margin: 10px 0 2px; overflow: hidden; }
 .timeline i { position: absolute; top: 0; bottom: 0; background: var(--brand); opacity: .75; }
 .timeline b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); }
@@ -188,6 +199,18 @@ input[type=color] { width: 54px; height: 40px; padding: 2px; border: 1px solid v
 .preset { border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px 4px 4px; display: inline-flex; gap: 8px; align-items: center; background: var(--card); cursor: pointer; font-weight: 600; font-size: 13px; }
 .preset i { width: 26px; height: 26px; border-radius: 7px; display: block; flex: none; }
 .preset[aria-pressed="true"] { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+/* What's working: how each kind of choice does against your average (the dashed line). */
+.bars { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 7px; }
+.bars li { display: grid; grid-template-columns: minmax(100px, 36%) 1fr 54px; gap: 10px; align-items: center; font-size: 13.5px; }
+.bar-label { overflow-wrap: anywhere; }
+.bar-track { position: relative; height: 12px; }
+.bar-track i { position: absolute; left: 0; top: 0; bottom: 0; min-width: 2px; background: var(--brand); border-radius: 0 4px 4px 0; }
+.bar-ref { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 1.5px dashed var(--muted); }
+.bar-value { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .bars li { grid-template-columns: 1fr 54px; row-gap: 3px; } .bar-track { grid-column: 1 / -1; grid-row: 2; } }
+.insight-groups { display: grid; gap: 16px; grid-template-columns: 1fr; margin-top: 8px; }
+@media (min-width: 760px) { .insight-groups { grid-template-columns: 1fr 1fr; } }
+.numbers { font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -251,6 +274,18 @@ const templateFonts = [
 ];
 // How often your templates are used with Mix (the rest get the system design, taking turns).
 const mixShares = [['1of2', '1 in 2 posts'], ['1of3', '1 in 3 posts'], ['2of3', '2 in 3 posts']];
+// Auto cuts (the Music page). The same choices as autopost/run.mjs; generator/music-analysis.mjs finds them.
+const autoUses = [['off', 'Off: only my cuts'], ['mix', 'Mix with my cuts'], ['only', 'Only auto cuts']];
+const autoMixes = [['1of3', '1 in 3 Reels'], ['1of2', '1 in 2 Reels'], ['2of3', '2 in 3 Reels']];
+const autoLengths = [10, 15, 20, 25, 30, 45, 60];
+const autoReasons = { chorus: 'likely the chorus or drop', lift: 'the music lifts here', beat: 'strong beat', full: 'a full, steady part', whole: 'the whole song' };
+// Reel attention effects (the Content page; generator/sample-day.mjs).
+const effectInfo = [
+  ['pop', 'Pop-in', 'Each text arrives with a quick zoom that settles, the first one from the very first frame.'],
+  ['bar', 'Progress bar', 'A thin bar along the top fills up as the Reel plays, so people see how long is left.'],
+  ['beat', 'On the beat', 'The texts change on the beats of the music.'],
+];
+const effectNames = Object.fromEntries(effectInfo.map(([key, label]) => [key, label]));
 // The system design (Templates page). The same defaults as generator/system-design.mjs.
 const designLayouts = [['card', 'Quote card'], ['bigtext', 'Big text'], ['both', 'Both, taking turns']];
 const defaultThemes = [
@@ -343,7 +378,8 @@ function ago(instant) {
   if (seconds < 60) return 'just now';
   if (seconds < 3600) return Math.floor(seconds / 60) + ' min ago';
   if (seconds < 86_400) return Math.floor(seconds / 3600) + ' h ago';
-  return Math.floor(seconds / 86_400) + ' days ago';
+  const days = Math.floor(seconds / 86_400);
+  return days === 1 ? '1 day ago' : days + ' days ago';
 }
 function slugify(text) {
   return String(text).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_-]+/g, '-').slice(0, 40) || 'song';
@@ -496,7 +532,7 @@ function normalizeSettings(raw) {
     privacy: s.youtube?.privacy ?? 'public', categoryId: s.youtube?.categoryId ?? '22',
     shorts: s.youtube?.shorts === 'every-reel' ? 'every-reel' : 'one-a-day',
   };
-  s.songs = Array.isArray(s.songs) ? s.songs : [];
+  s.songs = (Array.isArray(s.songs) ? s.songs : []).map(song => ({ ...song, auto: normalizeAuto(song?.auto) }));
   s.cuts = Array.isArray(s.cuts) ? s.cuts : [];
   // Captions and Reel video (the Content page). The same defaults as autopost/run.mjs.
   const hashtags = Array.isArray(s.content?.hashtags) ? s.content.hashtags.map(String) : [];
@@ -512,6 +548,10 @@ function normalizeSettings(raw) {
     transitionSeconds: number(s.reel?.transitionSeconds, 0.7),
     secondsPerText: number(s.reel?.secondsPerText, 4),
     zoom: s.reel?.zoom === true,
+    effects: {
+      pop: s.reel?.effects?.pop === true, bar: s.reel?.effects?.bar === true, beat: s.reel?.effects?.beat === true,
+      mode: s.reel?.effects?.mode === 'all' ? 'all' : 'turns',
+    },
   };
   s.templates = Object.fromEntries(Object.keys(templateTypes).map(type => {
     const value = s.templates?.[type];
@@ -524,7 +564,23 @@ function normalizeSettings(raw) {
   s.systemDesign = normalizeDesign(s.systemDesign);
   s.campaigns = normalizeCampaigns(s.campaigns);
   s.postRatio = s.postRatio === '1:1' ? '1:1' : '4:5';
+  // Learn from results (What's working on the Overview page): on unless switched off, as in autopost/run.mjs.
+  // lessons: the weekly lessons note Groq writes from the numbers; removed: lessons taken out here.
+  s.learning = {
+    enabled: s.learning?.enabled !== false, lessons: s.learning?.lessons !== false,
+    removed: (Array.isArray(s.learning?.removed) ? s.learning.removed : []).filter(text => typeof text === 'string').slice(-40),
+  };
   return s;
+}
+// A song's auto cut settings, as autopost/run.mjs reads them.
+function normalizeAuto(auto) {
+  const seconds = Number(auto?.seconds);
+  return {
+    use: autoUses.some(([id]) => id === auto?.use) ? auto.use : 'off',
+    seconds: Number.isFinite(seconds) ? Math.round(Math.min(60, Math.max(5, seconds))) : 20,
+    mix: autoMixes.some(([id]) => id === auto?.mix) ? auto.mix : '1of2',
+    skip: Array.isArray(auto?.skip) ? auto.skip.filter(id => typeof id === 'string') : [],
+  };
 }
 // The system design as generator/system-design.mjs reads it: what cannot be used gets the default.
 function normalizeDesign(raw) {
@@ -672,15 +728,19 @@ async function loadAll({ quiet = false } = {}) {
   app.loading = true;
   if (!quiet) render();
   try {
-    const [settingsFile, history, lastRun, status, runs, samples] = await Promise.all([
+    const [settingsFile, history, lastRun, status, runs, samples, insights, music] = await Promise.all([
       readSettingsFile(), readJsonFile('state/history.json'), readJsonFile('state/last-run.json'),
       readJsonFile('state/status.json'), listRuns().catch(() => []),
       readJsonFile('samples/samples.json', config.previewBranch).catch(() => null),
+      readJsonFile('state/insights.json').catch(() => null), // Buffer's numbers for each post (What's working)
+      readJsonFile('state/music.json').catch(() => null), // what was heard in each song: its auto cuts (Music page)
     ]);
     app.settings = settingsFile.settings;
     app.history = history;
     app.lastRun = lastRun;
     app.status = status;
+    app.insights = insights;
+    app.music = music;
     app.runs = runs;
     app.samples = samples;
     app.error = '';
@@ -776,7 +836,7 @@ function signOut(message = '') {
   localStorage.removeItem(config.storageKey);
   sessionStorage.removeItem(config.storageKey);
   app.session = null;
-  app.settings = app.history = app.lastRun = app.status = null;
+  app.settings = app.history = app.lastRun = app.status = app.insights = app.music = null;
   app.error = message;
   for (const pending of [...app.previews.values(), ...app.songUrls.values(), ...app.fileUrls.values()]) {
     Promise.resolve(pending).then(url => { if (typeof url === 'string') URL.revokeObjectURL(url); }).catch(() => {});
@@ -998,6 +1058,7 @@ function renderOverview() {
         : el('p', { class: 'empty' }, settings.paused ? 'Posting is stopped.' : 'Nothing is waiting yet. The next posts are made at about 20:45 every evening.')),
     el('section', { class: 'card' }, el('h2', {}, 'Last 7 days'),
       recent.length ? el('div', { class: 'posts' }, recent.map(renderPost)) : el('p', { class: 'empty' }, 'No posts in the last 7 days yet.')),
+    renderInsights(),
     renderRuns(),
   );
 }
@@ -1019,16 +1080,31 @@ function postThumb(post) {
   }
   return thumb;
 }
+// A Reel's music: one of your cuts by its name, or an auto cut, whose id holds its song and times
+// ("auto:<song>:<start>-<end>" in hundredths of a second, see autopost/run.mjs autoCutId). Null when unknown.
+function musicOf(musicId) {
+  if (typeof musicId !== 'string') return null;
+  if (musicId.startsWith('auto:')) {
+    const [, songId, times = ''] = musicId.split(':');
+    const [start, end] = times.split('-').map(value => Number(value) / 100);
+    const song = app.settings.songs.find(item => item.id === songId);
+    return { name: 'Auto cut' + (song ? ' of ' + song.name : ''), start, end, auto: true };
+  }
+  return app.settings.cuts.find(cut => cut.id === musicId) ?? null;
+}
 function renderPost(post) {
   const targets = postTargets(post);
   const thumb = postThumb(post);
-  const music = post.musicId ? app.settings.cuts.find(cut => cut.id === post.musicId) : null;
+  const music = musicOf(post.musicId);
+  const numbers = postNumbers(post.id);
   return el('article', { class: 'post' },
     thumb,
     el('div', { class: 'body' },
       el('div', { class: 'when' }, el('b', { style: 'color:var(--ink)' }, when(post.scheduledAt)), el('span', { class: 'kind' }, kindNames[post.kind] ?? post.kind),
         post.durationSeconds ? el('span', {}, Math.round(post.durationSeconds) + ' s') : null,
-        post.campaign ? el('span', { class: 'chip tone-muted', title: 'Made in the design of this campaign' }, '✦ ' + post.campaign.name) : null),
+        post.campaign ? el('span', { class: 'chip tone-muted', title: 'Made in the design of this campaign' }, '✦ ' + post.campaign.name) : null,
+        numbers ? el('span', { class: 'numbers', title: 'From Buffer, all platforms together. Read every evening.' },
+          `${compactNumber(numbers.seen)} views · ${compactNumber(numbers.interactions)} reactions`) : null),
       el('p', { class: 'title' }, post.title),
       targets.length ? el('div', { class: 'chips' }, targets.map(key => {
         const state = deliveryState(post, key);
@@ -1039,6 +1115,7 @@ function renderPost(post) {
       })) : el('span', { class: 'chip tone-muted' }, 'No platform is on for this post'),
       el('details', { class: 'more' }, el('summary', {}, 'Captions' + (music ? ' and music' : '')),
         music ? el('p', { style: 'margin-top:6px' }, `Music: ${music.name} (${clock(music.start)}–${clock(music.end)})`) : null,
+        post.effects?.length ? el('p', { class: 'small muted' }, 'Effects: ' + post.effects.map(key => effectNames[key] ?? key).join(', ')) : null,
         Object.entries(post.captions ?? {}).filter(([key]) => targets.includes(key)).map(([key, text]) =>
           el('div', {}, el('p', { style: 'margin-top:6px;font-weight:600' }, platformInfo[key]?.name ?? key), el('pre', {}, text)))),
     ),
@@ -1100,6 +1177,167 @@ function renderRuns() {
         el('span', { class: 'small muted' }, (run.event === 'schedule' ? 'automatic · ' : run.event === 'workflow_dispatch' ? 'from the dashboard · ' : '') + ago(run.created_at)),
         el('a', { href: run.html_url, target: '_blank', rel: 'noopener' }, 'Details'));
     })) : el('p', { class: 'empty' }, 'No runs yet.'),
+  );
+}
+
+// ---------- What's working (the learning loop) ----------
+// state/insights.json, from autopost/insights.mjs: every evening the posting run reads Buffer's numbers for the posts of
+// the last 8 days and scores each post against the usual for its platform and kind (1 = usual, 2 = twice as good).
+const learnFrom = 8; // Groq learns from the results once this many posts have a score (insights.mjs exampleMinimum)
+const groupMinimum = 3; // a choice is shown once 3 posts with it have a score
+const groupNames = {
+  time: 'Time of day', weekday: 'Day of the week', kind: 'Type of post', look: 'Design', song: 'Song (Reels)',
+  length: 'Reel length', hook: 'Opening line', source: 'Idea written by', cut: 'Music cut (Reels)', effect: 'Reel effect',
+};
+const compactNumber = value => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value ?? 0);
+function seenOf(numbers) {
+  return [numbers.views, numbers.reach, numbers.impressions, numbers.viewers].find(value => typeof value === 'number');
+}
+// A post's views and reactions (likes, comments, shares, saves, reposts, quotes) on all platforms, or null.
+function postNumbers(id) {
+  const entry = app.insights?.posts?.[id];
+  const platforms = Object.values(entry?.platforms ?? {}).filter(platform => Object.keys(platform.numbers ?? {}).length);
+  if (!platforms.length) return null;
+  let seen = 0;
+  let interactions = 0;
+  for (const { numbers } of platforms) {
+    seen += seenOf(numbers) ?? 0;
+    interactions += [numbers.reactions ?? numbers.likes, numbers.comments, numbers.shares, numbers.saves, numbers.reposts, numbers.quotes]
+      .filter(value => typeof value === 'number').reduce((total, value) => total + value, 0);
+  }
+  return { seen, interactions };
+}
+const signed = percent => percent > 0 ? '+' + percent + '%' : percent < 0 ? '−' + Math.abs(percent) + '%' : '±0%';
+function setLearning(enabled) {
+  act(() => updateSettings(settings => { settings.learning = { ...settings.learning, enabled }; }, (enabled ? 'Learn from results' : 'Stop learning from results') + ' (dashboard)'),
+    enabled ? 'Learning is on. From the next posts, Groq sees which of your posts did best.' : 'Learning is off. Groq writes without looking at your results.');
+}
+function setLessons(lessons) {
+  act(() => updateSettings(settings => { settings.learning = { ...settings.learning, lessons }; }, (lessons ? 'Use' : 'Stop using') + ' the weekly lessons note (dashboard)'),
+    lessons ? 'Weekly lessons are on.' : 'Weekly lessons are off: Groq neither writes nor uses them.');
+}
+function removeLesson(text) {
+  act(() => updateSettings(settings => { settings.learning = { ...settings.learning, removed: [...(settings.learning.removed ?? []), text].slice(-40) }; },
+    'Remove a lesson (dashboard)'), 'Lesson removed. It is not used from the next posts, and Groq is told not to write it again.');
+}
+function restoreLessons() {
+  act(() => updateSettings(settings => { settings.learning = { ...settings.learning, removed: [] }; }, 'Bring back the removed lessons (dashboard)'),
+    'The removed lessons are back.');
+}
+// The weekly lessons note (state/insights.json lessons, written by autopost/run.mjs with generator/content.mjs groqLessons).
+function renderLessons() {
+  const learning = app.settings.learning;
+  const note = app.insights?.lessons;
+  const removed = new Set(learning.removed.map(text => text.trim().toLowerCase()));
+  const items = (note?.items ?? []).filter(text => !removed.has(text.trim().toLowerCase()));
+  const hidden = (note?.items ?? []).length - items.length;
+  const head = el('div', { class: 'row spread' }, el('p', { style: 'font-weight:650' }, 'Lessons Groq wrote from your numbers'),
+    el('label', { class: 'switch', title: 'Once a week Groq writes a few lessons from your results, and follows them in every post after that' },
+      el('input', { type: 'checkbox', checked: learning.lessons, disabled: app.busy || !learning.enabled, onchange: event => setLessons(event.target.checked) }),
+      el('span', { class: 'track' }), el('span', { class: 'small' }, 'Weekly lessons')));
+  let body;
+  if (!learning.enabled) body = el('p', { class: 'hint' }, 'Switch on Learn from results to use lessons.');
+  else if (!learning.lessons) body = el('p', { class: 'hint' }, 'Off: Groq neither writes nor uses a lessons note.');
+  else if (!note?.writtenAt) {
+    body = el('p', { class: 'hint' }, `Once ${learnFrom} posts have a score, Groq writes a short note of lessons from your numbers, once a week, and follows it in every post after that.`);
+  } else {
+    const nextDays = Math.max(0, Math.ceil((Date.parse(note.writtenAt) + 7 * 86_400_000 - Date.now()) / 86_400_000));
+    body = [
+      items.length ? el('ul', { class: 'lessons' }, items.map(text => el('li', {}, el('span', {}, text),
+        el('button', { class: 'btn small ghost', disabled: app.busy, title: 'Remove this lesson', 'aria-label': 'Remove the lesson: ' + text, onclick: () => removeLesson(text) }, '✕'))))
+        : el('p', { class: 'hint' }, hidden ? 'You removed every lesson of this week\'s note.' : 'Groq found no clear lesson in your numbers yet.'),
+      el('p', { class: 'small muted', style: 'margin-top:6px' }, `Written ${ago(note.writtenAt)} from ${note.basedOn} scored posts. ` +
+        (nextDays ? `The next note comes in about ${nextDays} day${nextDays === 1 ? '' : 's'}.` : 'The next note comes with the next evening run.'),
+        hidden ? [' ', el('button', { class: 'btn small ghost', disabled: app.busy, onclick: restoreLessons }, `Bring back ${hidden} removed`)] : null),
+      note.error && Date.parse(note.triedAt) > Date.parse(note.writtenAt)
+        ? el('p', { class: 'small', style: 'color:var(--warn);margin-top:4px' }, `The last try did not work (${note.error}). It tries again tomorrow; this note stays meanwhile.`) : null,
+    ];
+  }
+  return el('div', { class: 'lessons-box' }, head, body,
+    learning.enabled && learning.lessons ? el('p', { class: 'hint', style: 'margin-top:6px' }, 'Your instructions for Groq and the fixed rules always come first. ' +
+      'Remove a lesson you do not agree with: it stops being used at once, and Groq is told not to write it again.') : null);
+}
+function renderInsights() {
+  const insights = app.insights;
+  const summary = insights?.summary;
+  const learning = app.settings.learning.enabled;
+  const scored = summary?.scored ?? 0;
+  const head = el('div', { class: 'row spread' }, el('h2', {}, "What's working"),
+    el('label', { class: 'switch', title: 'Groq sees your best and weakest posts and writes new ideas in the direction of what works' },
+      el('input', { type: 'checkbox', checked: learning, disabled: app.busy, onchange: event => setLearning(event.target.checked) }),
+      el('span', { class: 'track' }), el('span', { class: 'small' }, 'Learn from results')));
+  const learningNote = el('p', { class: 'hint', style: 'margin-top:4px' }, !learning
+    ? 'Learning is off: Groq writes without looking at your results. The numbers are still collected here.'
+    : scored >= learnFrom
+      ? 'Each day Groq is shown your 3 best and 3 weakest posts, so new ideas lean towards what works (it never copies them).'
+      : `Groq starts learning from your results once ${learnFrom} posts have a score (now ${scored}).`);
+  const card = (...children) => el('section', { class: 'card' }, head, learningNote, ...children, renderLessons());
+
+  if (!insights) {
+    return card(el('p', { class: 'empty', style: 'margin-top:10px' },
+      'No numbers yet. Every evening the posting run reads Buffer\'s numbers (views, likes, comments, shares, saves) for the posts of the last 8 days. ' +
+      'The first numbers show the day after your posts go out, and the comparisons after about a week.'));
+  }
+  const checked = insights.checkedAt ? 'Numbers read from Buffer ' + ago(insights.checkedAt) + '. Read again every evening.' : '';
+  if (insights.ok === false) {
+    return card(el('ul', { class: 'issues' }, el('li', { class: 'tone-warn' }, el('span', { class: 'icon' }, icons.warn),
+      el('span', {}, 'Buffer did not give the post numbers: ' + insights.error + ' Posting is not affected; it tries again tomorrow evening.'))),
+    scored ? null : el('p', { class: 'small muted', style: 'margin-top:8px' }, checked));
+  }
+  const withNumbers = Object.values(insights.posts ?? {}).filter(entry => Object.values(entry.platforms ?? {}).some(platform => Object.keys(platform.numbers ?? {}).length)).length;
+  if (!withNumbers) {
+    return card(el('p', { class: 'empty', style: 'margin-top:10px' },
+      'Buffer gave the posts but no numbers yet. Numbers can take a day to come. If they stay empty for several days, Buffer may not share numbers through its API on your plan.'),
+    el('p', { class: 'small muted', style: 'margin-top:8px' }, checked));
+  }
+
+  // The last 7 days against the 7 before (posts at least 2 days old, so both weeks have their numbers in).
+  const tiles = Object.entries(summary.weeks ?? {}).filter(([, week]) => week.now.posts).map(([key, week]) => {
+    const now = week.now.seen / week.now.posts;
+    const before = week.before.posts ? week.before.seen / week.before.posts : null;
+    const change = before ? Math.round((now / before - 1) * 100) : null;
+    return el('div', { class: 'stat', title: `${week.now.posts} posts: ${compactNumber(week.now.seen)} views and ${compactNumber(week.now.interactions)} reactions in all` },
+      el('span', { class: 'small muted' }, platformInfo[key]?.name ?? key),
+      el('b', { class: 'numbers' }, compactNumber(Math.round(now))),
+      el('span', { class: 'small muted', style: 'display:block' }, 'views a post'),
+      change === null ? null : el('span', { class: 'small muted numbers', style: 'display:block' }, `${signed(change)} vs the week before`));
+  });
+  const postRow = item => el('li', {},
+    el('span', { class: 'chip tone-muted numbers', title: '1× is the usual for this platform and type of post' }, item.score.toFixed(1) + '×'),
+    el('span', { style: 'flex:1;min-width:160px' }, el('b', {}, item.title),
+      el('span', { class: 'small muted' }, ` · ${kindNames[item.kind] ?? item.kind} · ${dayName(item.date)} ${item.time}` + (item.look ? ' · ' + item.look : ''))),
+    el('span', { class: 'small muted numbers' }, `${compactNumber(item.seen)} views · ${compactNumber(item.interactions)} reactions`),
+    Object.entries(item.links ?? {}).map(([key, link]) => el('a', { href: link, target: '_blank', rel: 'noopener' }, (platformInfo[key]?.name ?? key) + ' ↗')));
+
+  // How each kind of choice does against your average: one bar each, the dashed line is your average.
+  const average = summary.average || 1;
+  const groups = Object.entries(groupNames).map(([key, name]) => {
+    const rows = (summary.groups?.[key] ?? []).filter(group => group.count >= groupMinimum);
+    if (rows.length < 2) return null;
+    const max = Math.max(1.5, ...rows.map(group => group.score / average));
+    return el('div', {}, el('p', { style: 'font-weight:650' }, name),
+      el('ul', { class: 'bars' }, rows.map(group => {
+        const value = group.score / average;
+        const text = signed(Math.round((value - 1) * 100));
+        return el('li', { title: `${group.label}: ${group.count} posts, ${text} against your average` },
+          el('span', { class: 'bar-label' }, group.label, el('span', { class: 'small muted' }, ' · ' + group.count)),
+          el('span', { class: 'bar-track', 'aria-hidden': 'true' },
+            el('i', { style: `width:${(value / max * 100).toFixed(1)}%` }), el('b', { class: 'bar-ref', style: `left:${(100 / max).toFixed(1)}%` })),
+          el('span', { class: 'bar-value' }, text));
+      })));
+  }).filter(Boolean);
+
+  return card(
+    tiles.length ? el('div', { class: 'stats' }, tiles) : null,
+    scored ? null : el('p', { class: 'empty', style: 'margin-top:10px' },
+      `Numbers for ${withNumbers} post${withNumbers === 1 ? '' : 's'} so far. A post gets a score when it is 2 days old and there are at least 3 of the same type on its platform to compare with.`),
+    summary.best?.length ? el('div', { style: 'margin-top:14px' }, el('p', { style: 'font-weight:650' }, 'Best posts'), el('ul', { class: 'runs' }, summary.best.slice(0, 3).map(postRow))) : null,
+    summary.weak?.length ? el('div', { style: 'margin-top:10px' }, el('p', { style: 'font-weight:650' }, 'Weakest posts'), el('ul', { class: 'runs' }, summary.weak.map(postRow))) : null,
+    groups.length ? el('div', { style: 'margin-top:14px' },
+      el('p', { class: 'hint' }, 'How each choice does against your average post (the dashed line). A choice shows once 3 posts with it have a score; more posts make it surer.'),
+      el('div', { class: 'insight-groups' }, groups))
+      : scored ? el('p', { class: 'hint', style: 'margin-top:12px' }, 'The comparison of times, days, designs and songs shows once 3 posts of each have a score.') : null,
+    el('p', { class: 'small muted', style: 'margin-top:12px' }, `${scored} post${scored === 1 ? '' : 's'} scored. ` + checked),
   );
 }
 
@@ -1291,8 +1529,9 @@ function renderContent() {
     transitionLabel.textContent = draft.reel.transitionSeconds.toFixed(1) + ' s';
     transitionLength.disabled = draft.reel.transition === 'none';
     speedLabel.textContent = draft.reel.secondsPerText + ' s';
-    const cuts = app.settings.cuts.filter(cut => cut.enabled && cut.end != null && app.settings.songs.some(song => song.id === cut.song));
-    const lengths = cuts.length ? cuts.map(cut => [cut.name, Math.min(cut.end - cut.start, 120)]) : [['No music cut is on', 15]];
+    const cuts = app.settings.cuts.filter(cut => cut.enabled && cut.end != null && app.settings.songs.some(song => song.id === cut.song && song.auto.use !== 'only'));
+    const autos = app.settings.songs.filter(song => song.auto.use !== 'off').map(song => ['Auto: ' + song.name, song.auto.seconds]);
+    const lengths = cuts.length || autos.length ? [...cuts.map(cut => [cut.name, Math.min(cut.end - cut.start, 120)]), ...autos] : [['No music cut is on', 15]];
     timingNode.replaceChildren(...lengths.map(([name, seconds]) => {
       const plan = reelPlan(seconds, 8, draft.reel);
       return el('li', {}, el('b', { style: 'min-width:90px' }, name), el('span', { class: 'small muted' }, Math.round(seconds) + ' s'),
@@ -1349,6 +1588,17 @@ function renderContent() {
     timingNode,
     el('p', { class: 'hint', style: 'margin-top:6px' }, 'When there is not enough text to fill the music, each text stays a little longer, so your logo never sits alone for long. ' +
       'Built-in ideas, used when Groq is not available, have only the 2 main texts.'),
+    el('p', { style: 'margin-top:16px;font-weight:600' }, 'Attention effects'),
+    el('p', { class: 'hint' }, 'Small touches that help people keep watching. They work with every design, your templates and campaigns too. Pop-in makes a Reel take about a second longer to make.'),
+    el('div', { class: 'effects' }, effectInfo.map(([key, label, about]) => el('label', { class: 'switch' },
+      el('input', { type: 'checkbox', checked: draft.reel.effects[key], onchange: event => { draft.reel.effects[key] = event.target.checked; refresh(); } }),
+      el('span', { class: 'track' }), el('span', {}, el('b', {}, label), el('span', { class: 'small muted', style: 'display:block' }, about))))),
+    el('label', { class: 'field', style: 'margin-top:10px;max-width:420px' }, el('span', {}, 'How the effects are used'),
+      el('select', { onchange: event => { draft.reel.effects.mode = event.target.value; refresh(); } },
+        [['turns', 'Take turns: each Reel gets one, or none'], ['all', 'All of them on every Reel']].map(([value, label]) =>
+          el('option', { value, selected: draft.reel.effects.mode === value }, label)))),
+    el('p', { class: 'hint', style: 'margin-top:4px' }, '"Take turns" goes through the switched-on effects and a plain Reel in order, so What\'s working on the Overview page can show which one your audience watches most. ' +
+      '"On the beat" needs music; your cuts and auto cuts both work.'),
   );
 
   saveButton.addEventListener('click', () => {
@@ -1405,7 +1655,7 @@ function renderSamplesCard() {
   );
 }
 function renderSample(post) {
-  const music = post.musicId ? app.settings.cuts.find(cut => cut.id === post.musicId) : null;
+  const music = musicOf(post.musicId);
   return el('article', { class: 'post' },
     postThumb(post),
     el('div', { class: 'body' },
@@ -1418,7 +1668,8 @@ function renderSample(post) {
             : post.design ? `your system design: ${post.design.theme} · ${post.design.layout === 'card' ? 'quote card' : 'big text'}` : 'system design'),
         post.trend?.title ? el('span', {}, 'trend: ' + post.trend.title) : null),
       el('p', { class: 'title' }, post.title),
-      music ? el('p', { class: 'small muted' }, 'Music: ' + music.name) : null,
+      music ? el('p', { class: 'small muted' }, 'Music: ' + music.name + (music.auto ? ` (${clock(music.start)}–${clock(music.end)})` : '')) : null,
+      post.effects ? el('p', { class: 'small muted' }, 'Effect: ' + (post.effects.length ? post.effects.map(key => effectNames[key] ?? key).join(', ') : 'none this time (effects take turns with plain Reels)')) : null,
       post.kind === 'story'
         ? el('p', { class: 'hint' }, 'Stories are posted without a caption.')
         : el('div', { class: 'sample-captions' }, Object.entries(post.captions ?? {}).map(([key, text]) =>
@@ -1457,8 +1708,8 @@ function renderTemplates() {
     el('p', { class: 'muted' }, 'Use your own designs. Upload a picture (or a video for Reels), draw the box where the text goes, and choose how the text looks. Each post’s text is written into that box.'),
     el('ul', { class: 'hint', style: 'margin:8px 0 0;padding-left:18px' },
       el('li', {}, el('b', {}, 'System designs: '), 'the system makes the design for every post by itself. Nothing to upload. Its look is set in System design below: Auto, or your own colours and fonts.'),
-      el('li', {}, el('b', {}, 'My templates: '), 'always one of yours, a different one each time when you have several. The system writes each post’s text on it.'),
-      el('li', {}, el('b', {}, 'Mix: '), 'yours and the system design take turns. You choose how often yours are used.')),
+      el('li', {}, el('b', {}, 'My templates: '), 'always one of yours. Each one waits until all your others have been used, so none repeats early. The system writes each post’s text on it.'),
+      el('li', {}, el('b', {}, 'Mix: '), 'yours and the system design take turns. You choose how often yours are used. Your templates, and the system’s colour themes and layouts, each take their turn without repeating early.')),
     el('p', { class: 'hint', style: 'margin-top:8px' }, 'Changes apply to the posts made from now on. To redo the posts already waiting in Buffer, press “Remake with current settings” on the Overview page. ' +
       'To see real results first, press “Make test posts” on the Content page.'),
   );
@@ -2483,7 +2734,7 @@ function campaignColours(theme) {
   };
 }
 
-// The layout and the elements for one post. turn counts up from post to post (the post's variant), so the
+// The layout and the elements for one post. turn counts up from post to post (each campaign counts its own), so the
 // layouts and the elements take turns. An element is { file, w, h, role: hero|sticker|sprinkle, size, enabled }.
 // Stickers stand in for a missing big picture and the other way round; sprinkles are only ever sprinkled.
 function campaignPicks(campaign, turn) {
@@ -2501,11 +2752,14 @@ function campaignPicks(campaign, turn) {
   const round = Math.floor(count / options.length);
   const hero = layout === 'hero' ? big[round % big.length] : null;
   const turned = (list, start) => list.map((_, index) => list[(start + index) % list.length]);
-  const stickerCount = layout === 'frame' ? 3 : layout === 'card' ? 2 : 0;
+  // Stickers and sprinkles are used in a line, so each post starts with the ones the posts before it did not use.
+  const needs = item => item === 'frame' ? 3 : item === 'card' ? 2 : 0;
+  const before = round * options.reduce((total, item) => total + needs(item), 0) +
+    options.slice(0, count % options.length).reduce((total, item) => total + needs(item), 0);
   return {
     layout, hero,
-    stickers: turned(small, round).filter(element => element !== hero).slice(0, stickerCount),
-    sprinkles: turned(sprinkles, count).slice(0, 2),
+    stickers: turned(small, before).filter(element => element !== hero).slice(0, needs(layout)),
+    sprinkles: turned(sprinkles, count * 2).slice(0, 2),
     seed: (campaignHash(campaign.id) ^ Math.imul(count + 1, 2654435761)) >>> 0,
   };
 }
@@ -3434,11 +3688,15 @@ async function playCut(song, start, end, button) {
 }
 function renderMusic() {
   const settings = app.settings;
-  const enabledCuts = settings.cuts.filter(cut => cut.enabled && settings.songs.some(song => song.id === cut.song));
+  const enabledCuts = settings.cuts.filter(cut => cut.enabled && settings.songs.some(song => song.id === cut.song && song.auto.use !== 'only'));
+  const autoSongs = settings.songs.filter(song => song.auto.use !== 'off');
+  const counts = [enabledCuts.length ? `${enabledCuts.length} of your cut${enabledCuts.length === 1 ? '' : 's'} switched on` : '',
+    autoSongs.length ? `${autoSongs.length} song${autoSongs.length === 1 ? '' : 's'} with auto cuts` : ''].filter(Boolean);
   const intro = el('section', { class: 'card' },
     el('h2', {}, 'Music for Reels'),
-    el('p', { class: 'muted' }, 'Each Reel uses one cut that is switched on, picked at random, never the same cut twice in a row. A Reel lasts as long as its cut (5 to 120 seconds).'),
-    el('p', { style: 'margin-top:8px;font-weight:650' }, enabledCuts.length ? `${enabledCuts.length} cut${enabledCuts.length === 1 ? '' : 's'} switched on` : 'No cut is switched on: Reels are made without music.'),
+    el('p', { class: 'muted' }, 'Each Reel uses one cut that is switched on. Songs take turns: a song comes back only after every other song was used, and its cuts take turns the same way. A Reel lasts as long as its cut (5 to 120 seconds).'),
+    el('p', { class: 'muted', style: 'margin-top:6px' }, '✦ Auto cuts: the system can also listen to a song and pick its best parts by itself: the loud parts that come back (usually the chorus or drop), where the music lifts, and strong beats. Each auto cut starts right on a beat. Switch it on per song below.'),
+    el('p', { style: 'margin-top:8px;font-weight:650' }, counts.length ? counts.join(' · ') : 'No cut is switched on: Reels are made without music.'),
   );
   const songs = settings.songs.map(song => {
     const cuts = settings.cuts.filter(cut => cut.song === song.id);
@@ -3459,11 +3717,76 @@ function renderMusic() {
           el('button', { class: 'btn small', onclick: () => { previewAudio?.pause(); } }, '■'),
           el('button', { class: 'btn small', onclick: () => openEditor(song, cut) }, 'Edit'),
           el('button', { class: 'btn small', onclick: () => deleteCut(cut) }, 'Delete')),
-      )) : el('p', { class: 'empty', style: 'margin-top:10px' }, 'No cuts yet. Press + New cut.'),
+      )) : el('p', { class: 'empty', style: 'margin-top:10px' }, song.auto.use === 'off' ? 'No cuts yet. Press + New cut, or switch on auto cuts below.' : 'No cuts of your own. This song uses its auto cuts.'),
       app.editor?.song.id === song.id ? renderEditor() : null,
+      renderAutoCuts(song, cuts),
     );
   });
   return el('div', {}, intro, songs, renderUpload());
+}
+// The auto cut id, made the same way as autopost/run.mjs autoCutId, so switching one off here skips it there.
+const autoCutId = (songId, section) => `auto:${songId}:${Math.round(section.start * 100)}-${Math.round(section.end * 100)}`;
+function setAuto(song, change, done) {
+  act(() => updateSettings(settings => {
+    const target = settings.songs.find(item => item.id === song.id);
+    if (target) target.auto = { ...normalizeAuto(target.auto), ...change };
+  }, `Change auto cuts of ${song.name} (dashboard)`), done);
+}
+function renderAutoCuts(song, cuts) {
+  const auto = song.auto;
+  const own = cuts.filter(cut => cut.enabled).length;
+  const choose = (label, options, value, onchange) => el('label', { class: 'field' }, el('span', {}, label),
+    el('select', { disabled: app.busy, onchange: event => onchange(event.target.value) },
+      options.map(([id, text]) => el('option', { value: id, selected: String(id) === String(value) }, text))));
+  const heard = app.music?.songs?.[song.id];
+  const sections = heard?.file === song.file ? heard.sections?.[auto.seconds] : null;
+  const skip = new Set(auto.skip);
+  const hints = [];
+  if (auto.use === 'mix' && !own) hints.push('This song has no own cut switched on, so all its Reels use auto cuts.');
+  if (auto.use === 'only' && cuts.length) hints.push('Your own cuts of this song are not used while this is "Only auto cuts".');
+  let list = null;
+  if (auto.use !== 'off') {
+    if (Array.isArray(sections) && sections.length) {
+      const on = sections.filter(section => !skip.has(autoCutId(song.id, section))).length;
+      list = el('div', { style: 'margin-top:8px' },
+        el('p', { class: 'small muted' }, `Found ${sections.length} part${sections.length === 1 ? '' : 's'}${on < sections.length ? `, ${on} switched on` : ''}. Play them, and switch off any you do not like.`),
+        sections.map((section, index) => {
+          const id = autoCutId(song.id, section);
+          const name = 'Auto ' + (index + 1);
+          const length = Math.round((section.end - section.start) * 10) / 10;
+          return el('div', { class: 'cut' },
+            el('label', { class: 'switch', title: skip.has(id) ? 'Switched off' : 'Switched on' },
+              el('input', { type: 'checkbox', checked: !skip.has(id), disabled: app.busy, 'aria-label': 'Use ' + name,
+                onchange: event => {
+                  const use = event.target.checked;
+                  if (!use && on <= 1 && !confirm('This is the last auto cut of this song that is switched on. Continue?')) return render();
+                  setAuto(song, { skip: use ? auto.skip.filter(item => item !== id) : [...auto.skip, id] }, `${name} of ${song.name} is switched ${use ? 'on' : 'off'}.`);
+                } }),
+              el('span', { class: 'track' })),
+            el('div', {}, el('b', {}, name), el('p', { class: 'small muted' },
+              `${clock(section.start)} – ${clock(section.end)} · ${length} s · ${autoReasons[section.why] ?? 'a good part'}`)),
+            el('div', { class: 'actions' },
+              el('button', { class: 'btn small', onclick: event => playCut(song, section.start, section.end, event.currentTarget) }, '▶ Play'),
+              el('button', { class: 'btn small', onclick: () => { previewAudio?.pause(); } }, '■')));
+        }));
+    } else if (Array.isArray(sections)) {
+      list = el('p', { class: 'small errors', style: 'margin-top:8px' }, `No part of this song suits a ${auto.seconds} second auto cut (it may be too short or too quiet). Choose another length.`);
+    } else {
+      list = el('div', { class: 'row', style: 'margin-top:8px' },
+        el('p', { class: 'small muted', style: 'flex:1' }, 'The system listens to this song the next time posts are made, then its auto cuts show here. To hear them now, make test posts (about 2–4 minutes).'),
+        el('button', { class: 'btn small', disabled: app.busy, onclick: () => act(() => dispatch(config.postsWorkflow, { mode: 'sample' }),
+          'Making test posts. Come back to this page in about 2–4 minutes.') }, 'Make test posts'));
+    }
+  }
+  return el('div', { class: 'auto-cuts' },
+    el('b', {}, '✦ Auto cuts'),
+    el('div', { class: 'auto-grid' },
+      choose('Use', autoUses, auto.use, use => setAuto(song, { use }, use === 'off' ? `Auto cuts of ${song.name} are off.` : `Auto cuts of ${song.name} are on. They are found the next time posts are made.`)),
+      auto.use === 'off' ? null : choose('Length', autoLengths.map(seconds => [seconds, seconds + ' seconds']), auto.seconds,
+        seconds => setAuto(song, { seconds: Number(seconds) }, `Auto cuts of ${song.name} are now ${seconds} seconds long. They are found again the next time posts are made.`)),
+      auto.use === 'mix' ? choose('How often', autoMixes, auto.mix, mix => setAuto(song, { mix }, 'Saved.')) : null),
+    hints.length ? el('p', { class: 'hint', style: 'margin-top:6px' }, hints.join(' ')) : null,
+    list);
 }
 function openEditor(song, cut) {
   closeEditor();
@@ -3565,7 +3888,8 @@ function renderEditor() {
 }
 function setCutEnabled(cut, enabled) {
   const others = app.settings.cuts.filter(item => item.id !== cut.id && item.enabled).length;
-  if (!enabled && !others && !confirm('This is the last cut that is switched on. Reels will be made without music. Continue?')) {
+  const autos = app.settings.songs.some(song => song.auto.use !== 'off');
+  if (!enabled && !others && !autos && !confirm('This is the last cut that is switched on. Reels will be made without music. Continue?')) {
     render();
     return;
   }
