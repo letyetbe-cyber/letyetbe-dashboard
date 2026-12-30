@@ -531,6 +531,8 @@ function normalizeSettings(raw) {
   s.youtube = {
     privacy: s.youtube?.privacy ?? 'public', categoryId: s.youtube?.categoryId ?? '22',
     shorts: s.youtube?.shorts === 'every-reel' ? 'every-reel' : 'one-a-day',
+    // How the Shorts get there: "direct" (uploaded straight to YouTube from GitHub) or "buffer". As in autopost/run.mjs.
+    via: s.youtube?.via === 'buffer' ? 'buffer' : 'direct',
   };
   s.songs = (Array.isArray(s.songs) ? s.songs : []).map(song => ({ ...song, auto: normalizeAuto(song?.auto) }));
   s.cuts = Array.isArray(s.cuts) ? s.cuts : [];
@@ -614,6 +616,10 @@ function normalizeDesign(raw) {
     decorations: flag(raw?.decorations, designDefaults.decorations),
   };
 }
+// True when the Shorts are uploaded straight to YouTube instead of through Buffer.
+function youtubeDirect(settings) {
+  return settings?.youtube?.via !== 'buffer';
+}
 function scheduleOf(settings) {
   const { timeZone, slots, story, platforms, youtube } = clone(settings);
   return { timeZone, slots, story, platforms, youtube };
@@ -664,8 +670,22 @@ function deliveryState(post, key) {
   const later = at - Date.parse(post.scheduledAt) >= 60_000 ? ' · goes out ' + partsIn(at, zone()).time : '';
   if (!delivery) return due ? { tone: 'muted', text: 'Not sent' } : { tone: 'muted', text: 'Not scheduled yet' };
   if (delivery.status === 'missed') return { tone: 'warn', text: 'Missed: its time passed before it was scheduled' };
-  if (!delivery.postId) return { tone: 'bad', text: 'Could not schedule: ' + (delivery.error ?? 'unknown reason') };
+  if (!delivery.postId) {
+    const what = key === 'youtube' && youtubeDirect(app.settings) ? 'Could not upload to YouTube: ' : 'Could not schedule: ';
+    return { tone: 'bad', text: what + (delivery.error ?? 'unknown reason') + (due ? '' : ' · tried again on the next run') };
+  }
   const status = app.status?.posts?.[delivery.postId];
+  // A Short uploaded straight to YouTube ("yt:<video id>"): YouTube makes it public at its time.
+  if (String(delivery.postId).startsWith('yt:')) {
+    switch (status?.status) {
+      case 'sent': return { tone: 'good', text: 'Posted', link: status.link };
+      case 'error': return { tone: 'bad', text: 'Failed: ' + (status.error ?? 'YouTube gave no reason') };
+      case 'deleted': return { tone: 'warn', text: 'Deleted on YouTube' };
+      case 'sending': return { tone: 'wait', text: 'YouTube is making it public' };
+      default: return due ? { tone: 'wait', text: 'Should be posted · not checked yet' }
+        : { tone: 'wait', text: 'Uploaded · goes public ' + partsIn(at, zone()).time };
+    }
+  }
   switch (status?.status) {
     case 'sent': return { tone: 'good', text: 'Posted', link: status.link };
     case 'error': return { tone: 'bad', text: 'Failed: ' + (status.error ?? 'Buffer gave no reason') };
@@ -688,6 +708,7 @@ function collectIssues() {
     if (status.buffer && !status.buffer.ok) add('bad', 'Buffer: ' + (status.buffer.error ?? 'the connection failed') + ' Check the BUFFER_API_KEY secret.', status.runUrl);
     if (status.buffer?.ok) {
       for (const key of platformKeys.filter(item => settings.platforms[item].enabled)) {
+        if (key === 'youtube' && youtubeDirect(settings)) continue; // Not in Buffer: see status.youtube below.
         const channel = status.channels?.find(item => item.service === key);
         const name = platformInfo[key].name;
         if (!channel) add('bad', `${name} is switched on but not connected in Buffer. Connect it in Buffer or switch it off on the Schedule page.`);
@@ -695,6 +716,11 @@ function collectIssues() {
         else if (channel.locked) add('bad', `${name} (${channel.name}) is locked in Buffer. The free plan allows 3 channels.`);
         else if (channel.queuePaused) add('warn', `${name}'s queue is paused in Buffer. Its posts wait until you resume it in Buffer.`);
       }
+    }
+    if (settings.platforms.youtube.enabled && youtubeDirect(settings) && status.youtube && !status.youtube.ok) {
+      const error = status.youtube.error ?? 'the connection failed.';
+      const help = /not set/i.test(error) ? ' Add them on GitHub under Settings → Secrets and variables → Actions (see "YouTube" in the README).' : '';
+      add('bad', (/youtube/i.test(error) ? '' : 'YouTube: ') + error + help, status.runUrl);
     }
     if (status.groq && !status.groq.ok) add('warn', 'Groq (new post ideas): ' + (status.groq.error ?? 'not working') + ' Built-in ideas are used meanwhile.');
     const hours = (Date.now() - Date.parse(status.checkedAt)) / 3_600_000;
@@ -817,10 +843,11 @@ function keepGoing() {
   }, 'Posting is on again. The next posts are being made and scheduled. This takes about 3–6 minutes.');
 }
 function checkNow() {
-  act(() => dispatch(config.statusWorkflow), 'Checking Buffer, Groq and the posts. This takes about 1 minute.');
+  act(() => dispatch(config.statusWorkflow), 'Checking Buffer, YouTube, Groq and the posts. This takes about 1 minute.');
 }
 function remakeNow() {
-  if (!confirm('Remake the waiting posts?\n\nThe posts waiting in Buffer are taken out and made again with the current settings.')) return;
+  const where = youtubeDirect(app.settings) && app.settings.platforms.youtube.enabled ? 'in Buffer, and the Shorts uploaded to YouTube,' : 'in Buffer';
+  if (!confirm(`Remake the waiting posts?\n\nThe posts waiting ${where} are taken out and made again with the current settings.`)) return;
   act(() => dispatch(config.postsWorkflow, { mode: 'apply' }), 'The waiting posts are being remade. This takes about 3–6 minutes.');
 }
 
@@ -1008,6 +1035,13 @@ function renderOverview() {
     const channel = status?.channels?.find(item => item.service === key);
     let tone = 'muted';
     let text = 'Switched off';
+    if (enabled && key === 'youtube' && youtubeDirect(settings)) {
+      // Uploaded straight to YouTube: the status check signs in with the YT_ secrets.
+      const youtube = status?.youtube;
+      [tone, text] = !youtube ? ['muted', 'Not checked yet'] : youtube.ok ? ['good', 'Connected (straight to YouTube)'] : ['bad', 'Key problem'];
+      return el('li', {}, el('b', { style: 'min-width:90px' }, platformInfo[key].name),
+        el('span', { class: 'chip tone-' + tone }, icons[tone], ' ', text), youtube?.channel ? el('span', { class: 'small muted' }, youtube.channel) : null);
+    }
     if (enabled) {
       if (!status?.buffer?.ok) [tone, text] = ['muted', 'Not checked yet'];
       else if (!channel) [tone, text] = ['bad', 'Not connected in Buffer'];
@@ -1391,45 +1425,80 @@ function renderSchedule() {
   );
 
   const connected = key => app.status?.channels?.find(channel => channel.service === key);
+  // What the Platforms card says about a platform. YouTube's depends on the route chosen under More.
+  const platformNote = key => {
+    const channel = connected(key);
+    if (key === 'youtube' && youtubeDirect(draft)) {
+      const youtube = app.status?.youtube;
+      return youtube && !youtube.ok ? 'YouTube key problem: ' + (youtube.error ?? 'the connection failed.') : null;
+    }
+    return key === 'facebook' && !channel
+      ? 'Needs a Facebook Page connected in Buffer. The free Buffer plan allows 3 channels, and all 3 are in use.'
+      : app.status?.buffer?.ok && !channel ? 'Not connected in Buffer.' : channel && !channel.connected ? 'Disconnected in Buffer: open Buffer and click Reconnect.' : null;
+  };
+  const platformName = key => (key === 'youtube' && youtubeDirect(draft) ? app.status?.youtube?.channel : connected(key)?.name) ?? '';
+  const notes = {};
+  const names = {};
   const platforms = el('section', { class: 'card' },
     el('h2', {}, 'Platforms'),
     el('p', { class: 'muted small', style: 'margin-bottom:10px' }, 'Switch a whole platform off, or only some kinds of post on it.'),
     platformKeys.map(key => {
       const info = platformInfo[key];
       const value = draft.platforms[key];
-      const channel = connected(key);
-      const note = key === 'facebook' && !channel
-        ? 'Needs a Facebook Page connected in Buffer. The free Buffer plan allows 3 channels, and all 3 are in use.'
-        : app.status?.buffer?.ok && !channel ? 'Not connected in Buffer.' : channel && !channel.connected ? 'Disconnected in Buffer: open Buffer and click Reconnect.' : null;
+      const note = notes[key] = el('p', { class: 'small', style: 'margin-top:6px;color:var(--warn)' });
+      const name = names[key] = el('span', { class: 'small muted' });
       return el('div', { class: 'platform' + (value.enabled ? '' : ' disabled'), 'data-platform': key },
         el('div', { class: 'row spread' },
-          toggle(value.enabled, info.name, checked => { value.enabled = checked; }),
-          channel ? el('span', { class: 'small muted' }, channel.name) : null),
-        note ? el('p', { class: 'small', style: 'margin-top:6px;color:var(--warn)' }, note) : null,
+          toggle(value.enabled, info.name, checked => { value.enabled = checked; }), name),
+        note,
         el('div', { class: 'formats' }, Object.entries(info.formats).map(([format, label]) =>
           toggle(value[format], label, checked => { value[format] = checked; }))),
       );
     }),
   );
 
+  // The YouTube texts that change with the route: straight to YouTube, or through Buffer.
+  const shortsSelect = el('select', { onchange: event => { draft.youtube.shorts = event.target.value; refresh(); } });
+  const youtubeHint = el('p', { class: 'hint' });
+  const showRoute = () => {
+    const direct = youtubeDirect(draft);
+    const options = direct
+      ? [['one-a-day', '1 a day (with the first Reel)'], ['every-reel', 'Every Reel']]
+      : [['one-a-day', '1 a day'], ['every-reel', 'Every Reel (paid Buffer plan)']];
+    shortsSelect.replaceChildren(...options.map(([value, label]) => el('option', { value, selected: draft.youtube.shorts === value }, label)));
+    youtubeHint.textContent = direct
+      ? 'Straight to YouTube: GitHub uploads each Short to your channel itself, free, using the 3 YouTube secrets (see "YouTube" in the README). ' +
+        'A public Short is uploaded as private the evening before, and YouTube makes it public at its Reel\'s time. ' +
+        'With "1 a day", the Short goes with the day\'s first Reel. "Every Reel" is free too.'
+      : 'Through Buffer: the free Buffer plan no longer posts to YouTube by itself, so this needs a paid Buffer plan. With "1 a day", the Short goes with ' +
+        'the first Reel that is at least 24½ hours after the one before. It can go out up to 3 hours after its Reel. About 1 day in 2 weeks has no Short.';
+    for (const key of platformKeys) {
+      const text = platformNote(key);
+      notes[key].textContent = text ?? '';
+      notes[key].hidden = !text;
+      names[key].textContent = platformName(key);
+    }
+  };
+
   const extra = el('section', { class: 'card' },
     el('h2', {}, 'More'),
     el('div', { class: 'grid2', style: 'margin-top:0' },
+      el('label', { class: 'field' }, el('span', {}, 'YouTube Shorts go'),
+        el('select', { onchange: event => { draft.youtube.via = event.target.value; showRoute(); refresh(); } },
+          [['direct', 'Straight to YouTube (free)'], ['buffer', 'Through Buffer (paid plan)']].map(([value, label]) =>
+            el('option', { value, selected: draft.youtube.via === value }, label)))),
       el('label', { class: 'field' }, el('span', {}, 'YouTube Shorts are'),
         el('select', { onchange: event => { draft.youtube.privacy = event.target.value; refresh(); } },
           [['public', 'Public'], ['unlisted', 'Unlisted'], ['private', 'Private']].map(([value, label]) =>
             el('option', { value, selected: draft.youtube.privacy === value }, label)))),
+      el('label', { class: 'field' }, el('span', {}, 'YouTube Shorts a day'), shortsSelect),
       el('label', { class: 'field' }, el('span', {}, 'Time zone for all times'),
         el('select', { onchange: event => { draft.timeZone = event.target.value; refresh(); } },
           zones.map(([value, label]) => el('option', { value, selected: draft.timeZone === value }, label)))),
-      el('label', { class: 'field' }, el('span', {}, 'YouTube Shorts a day'),
-        el('select', { onchange: event => { draft.youtube.shorts = event.target.value; refresh(); } },
-          [['one-a-day', '1 a day (free Buffer plan)'], ['every-reel', 'Every Reel (paid Buffer plan)']].map(([value, label]) =>
-            el('option', { value, selected: draft.youtube.shorts === value }, label)))),
     ),
-    el('p', { class: 'hint' }, 'The free Buffer plan lets YouTube take 1 Short a day, counted over 24 hours. With "1 a day", the Short goes with the first Reel ' +
-      'that is at least 24½ hours after the one before. It can go out up to 3 hours after its Reel. About 1 day in 2 weeks has no Short.'),
+    youtubeHint,
   );
+  showRoute();
 
   saveButton.addEventListener('click', () => {
     const remakeNow = remake.checked && !app.settings.paused && allPosts().some(post => Date.parse(post.scheduledAt) > Date.now());
